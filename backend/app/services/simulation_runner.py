@@ -28,7 +28,7 @@ from ..utils.zep import (
 from .zep_graph_memory_updater import ZepGraphMemoryManager
 from .simulation_ipc import SimulationIPCClient, CommandType, IPCResponse
 
-logger = get_logger('crowdmind.simulation_runner')
+logger = get_logger('socimorrow.simulation_runner')
 
 # Flag for whether the cleanup function has been registered
 _cleanup_registered = False

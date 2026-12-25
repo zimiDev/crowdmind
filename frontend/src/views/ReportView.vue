@@ -3,7 +3,7 @@
     <!-- Header -->
     <header class="app-header">
       <div class="header-left">
-        <div class="brand" @click="router.push('/')"><img src="../assets/logo/crowdmind-logo-dark.svg" alt="CrowdMind" class="brand-logo" /></div>
+        <div class="brand" @click="router.push('/')"><img src="../assets/logo/socimorrow-logo-dark.svg" alt="SociMorrow" class="brand-logo" /></div>
       </div>
       
       <div class="header-center">

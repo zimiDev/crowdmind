@@ -24,7 +24,7 @@ from ..utils.locale import get_language_instruction, t
 from ..utils.openai_chat_compat import create_chat_completion, extract_chat_completion_text
 from .zep_entity_reader import EntityNode, ZepEntityReader
 
-logger = get_logger('crowdmind.simulation_config')
+logger = get_logger('socimorrow.simulation_config')
 
 # Generic daily activity schedule (hours in UTC)
 DEFAULT_ACTIVITY_CONFIG = {

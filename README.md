@@ -2,17 +2,17 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./docs/logo-dark.svg">
-  <img src="./docs/logo-light.svg" alt="CrowdMind" width="420">
+  <img src="./docs/logo-light.svg" alt="SociMorrow" width="420">
 </picture>
 
-**Explore how simulated AI agents might react to a scenario.**
+**Social + Tomorrow — explore how simulated AI agents might react to a scenario.**
 
 Upload a document, ask a question, and let a crowd of AI agents debate it on simulated social networks.
 
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](./LICENSE)
 ![Python](https://img.shields.io/badge/python-3.11%20%7C%203.12-3776ab)
 ![Vue 3](https://img.shields.io/badge/vue-3-42b883)
-![Release](https://img.shields.io/github/v/release/zimiDev/crowdmind)
+![Release](https://img.shields.io/github/v/release/zimiDev/socimorrow)
 
 [Quick start](#-quick-start) · [How it works](#-how-it-works) · [Configuration](#-configuration) · [Troubleshooting](#-troubleshooting)
 
@@ -20,15 +20,15 @@ Upload a document, ask a question, and let a crowd of AI agents debate it on sim
 
 ---
 
-## ✨ What is CrowdMind?
+## ✨ What is SociMorrow?
 
-CrowdMind turns a document into a small simulated society. It is an exploratory research prototype: agent-generated scenarios are not empirically validated forecasts or evidence of actual public opinion.
+SociMorrow turns a document into a small simulated society. It is an exploratory research prototype: agent-generated scenarios are not empirically validated forecasts or evidence of actual public opinion.
 
 **Example:** you upload a news article about a city raising bus fares and ask:
 
 > *"Predict how residents, students and local businesses will react on social media during the first week."*
 
-CrowdMind then:
+SociMorrow then:
 
 - finds the people and organizations in the article (the mayor, a student union, a café owner, an environmental group…)
 - turns each one into an AI agent with its own personality, opinions and memory
@@ -66,8 +66,8 @@ This screenshot walkthrough is a preview of the workflow, not a hosted live simu
 ### 2. Get the code
 
 ```bash
-git clone https://github.com/zimiDev/crowdmind.git
-cd crowdmind
+git clone https://github.com/zimiDev/socimorrow.git
+cd socimorrow
 ```
 
 ### 3. Add your API keys
@@ -102,7 +102,7 @@ Click **Try an example** on the home page, then **Start simulation**. This loads
 | Step | What happens |
 |------|--------------|
 | **1. Knowledge graph** | The LLM reads your document and extracts people, organizations and how they relate. These are stored in a Zep knowledge graph. |
-| **2. Agent setup** | Each entity becomes an agent with a persona (background, opinions, posting style). CrowdMind configures the simulation: how long it runs and when each agent is active. |
+| **2. Agent setup** | Each entity becomes an agent with a persona (background, opinions, posting style). SociMorrow configures the simulation: how long it runs and when each agent is active. |
 | **3. Simulation** | Agents interact on two simulated platforms (Twitter-like and Reddit-like) using the [OASIS](https://github.com/camel-ai/oasis) engine. After each round their actions are saved to memory, so they remember what happened. |
 | **4. Report** | A report agent analyzes the simulation, interviews agents and writes a prediction report. |
 | **5. Interaction** | Chat with any agent or ask the report agent follow-up questions. |
@@ -195,7 +195,7 @@ Frontend on port `3000`, backend on port `5001`.
 ## 📁 Project structure
 
 ```
-crowdmind/
+socimorrow/
 ├── backend/        Flask API, simulation services, report agent
 │   ├── app/        routes, services, models, utils
 │   ├── scripts/    OASIS simulation runners
@@ -215,10 +215,10 @@ cd frontend && npm run build
 
 ## 👤 Author
 
-Maintained by **[zimiDev (Azimjon Yusupov)](https://github.com/zimiDev)** · [Portfolio](https://zimi.uz/). CrowdMind builds on the upstream MiroFish and OASIS projects credited below. See [CHANGELOG.md](./CHANGELOG.md) for release notes.
+Maintained by **[zimiDev (Azimjon Yusupov)](https://github.com/zimiDev)** · [Portfolio](https://zimi.uz/). SociMorrow builds on the upstream MiroFish and OASIS projects credited below. See [CHANGELOG.md](./CHANGELOG.md) for release notes.
 
 ## 📄 License
 
 © 2026 [zimiDev](https://github.com/zimiDev). Licensed under the [GNU AGPL-3.0](./LICENSE).
 
-CrowdMind is based on [MiroFish](https://github.com/666ghj/MiroFish). Its simulation engine is [OASIS](https://github.com/camel-ai/oasis) by CAMEL-AI.
+SociMorrow is based on [MiroFish](https://github.com/666ghj/MiroFish). Its simulation engine is [OASIS](https://github.com/camel-ai/oasis) by CAMEL-AI.

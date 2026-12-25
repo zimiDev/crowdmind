@@ -1,9 +1,9 @@
 {
-  "name": "crowdmind",
+  "name": "socimorrow",
   "version": "0.1.0",
   "author": "zimiDev",
   "license": "AGPL-3.0",
-  "description": "CrowdMind - A simple, general-purpose swarm intelligence engine that predicts anything",
+  "description": "SociMorrow - A simple, general-purpose swarm intelligence engine that predicts anything",
   "scripts": {
     "setup": "npm install && cd frontend && npm install",
     "setup:backend": "cd backend && uv sync",

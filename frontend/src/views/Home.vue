@@ -2,7 +2,7 @@
   <div class="home-container">
     <!-- Top navigation bar -->
     <nav class="navbar">
-      <div class="nav-brand"><img src="../assets/logo/crowdmind-logo-dark.svg" alt="CrowdMind" class="brand-logo" /></div>
+      <div class="nav-brand"><img src="../assets/logo/socimorrow-logo-dark.svg" alt="SociMorrow" class="brand-logo" /></div>
       <div class="nav-links">
         <LanguageSwitcher />
       </div>
@@ -36,7 +36,7 @@
         <div class="hero-right">
           <!-- Logo area -->
           <div class="logo-container">
-            <img src="../assets/logo/crowdmind-logo-dark.svg" alt="CrowdMind Logo" class="hero-logo" />
+            <img src="../assets/logo/socimorrow-logo-dark.svg" alt="SociMorrow Logo" class="hero-logo" />
           </div>
           
           <button class="scroll-down-btn" @click="scrollToBottom">

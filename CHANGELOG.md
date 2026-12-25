@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to CrowdMind are documented here.
+All notable changes to SociMorrow are documented here.
 
 ## [Unreleased]
 
@@ -9,7 +9,8 @@ All notable changes to CrowdMind are documented here.
 - README rewritten with a plain-language overview, quick start, provider examples (Gemini, OpenAI, Claude, Ollama) and troubleshooting. The logo now adapts to GitHub's dark theme.
 
 ### Changed
-- New dark CrowdMind theme across the whole app.
+- Renamed the project (formerly CrowdMind) to SociMorrow (Social + Tomorrow): new name, orbit logo and icon.
+- New dark SociMorrow theme across the whole app.
 - Home page copy rewritten in plain language; removed unverified claims.
 
 ### Fixed
@@ -19,10 +20,10 @@ All notable changes to CrowdMind are documented here.
 
 ## [0.1.0] - 2026-12-25
 
-First CrowdMind release, by zimiDev.
+First SociMorrow release, by zimiDev.
 
 ### Changed
-- Rebranded the project as **CrowdMind**, with a new name, logo, icon and README.
+- Rebranded the project as **SociMorrow**, with a new name, logo, icon and README.
 - Translated the whole codebase to English: UI, API messages, logs, comments and every LLM prompt.
 - Rewrote the LLM prompts as English prompts, and updated the report and interview parsers to match.
 - Made English the default and only locale. Removed the Chinese locale, fonts and docs.

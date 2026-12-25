@@ -30,7 +30,7 @@ from .zep_tools import (
     InterviewResult
 )
 
-logger = get_logger('crowdmind.report_agent')
+logger = get_logger('socimorrow.report_agent')
 
 
 class ReportLogger:
@@ -353,8 +353,8 @@ class ReportConsoleLogger:
         
         # Attach to the report_agent related loggers
         loggers_to_attach = [
-            'crowdmind.report_agent',
-            'crowdmind.zep_tools',
+            'socimorrow.report_agent',
+            'socimorrow.zep_tools',
         ]
         
         for logger_name in loggers_to_attach:
@@ -369,8 +369,8 @@ class ReportConsoleLogger:
         
         if self._file_handler:
             loggers_to_detach = [
-                'crowdmind.report_agent',
-                'crowdmind.zep_tools',
+                'socimorrow.report_agent',
+                'socimorrow.zep_tools',
             ]
             
             for logger_name in loggers_to_detach:

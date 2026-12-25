@@ -1,8 +1,8 @@
 services:
-  crowdmind:
+  socimorrow:
     build: .
-    image: crowdmind:latest
-    container_name: crowdmind
+    image: socimorrow:latest
+    container_name: socimorrow
     env_file:
       - .env
     ports:

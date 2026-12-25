@@ -27,7 +27,7 @@ def _ensure_utf8_stdout():
 LOG_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), 'logs')
 
 
-def setup_logger(name: str = 'crowdmind', level: int = logging.DEBUG) -> logging.Logger:
+def setup_logger(name: str = 'socimorrow', level: int = logging.DEBUG) -> logging.Logger:
     """
     Set up a logger
     
@@ -88,7 +88,7 @@ def setup_logger(name: str = 'crowdmind', level: int = logging.DEBUG) -> logging
     return logger
 
 
-def get_logger(name: str = 'crowdmind') -> logging.Logger:
+def get_logger(name: str = 'socimorrow') -> logging.Logger:
     """
     Get a logger (create it if it does not exist)
     

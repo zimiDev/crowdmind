@@ -1,5 +1,5 @@
 """
-CrowdMind Backend entry point
+SociMorrow Backend entry point
 """
 
 import os
