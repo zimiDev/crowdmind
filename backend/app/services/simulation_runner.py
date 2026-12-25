@@ -653,6 +653,17 @@ class SimulationRunner:
                 
                 # Update status
                 cls._save_run_state(state)
+
+                # The process stays alive after the last round (command-waiting
+                # mode, for interviews), so it may never exit on its own.
+                # Publish the terminal state once every platform is done.
+                if (
+                    state.runner_status == RunnerStatus.RUNNING
+                    and cls._check_all_platforms_completed(state)
+                ):
+                    cls._publish_completion_while_alive(simulation_id, state)
+                    state = cls.get_run_state(simulation_id) or state
+
                 time.sleep(2)
             
             # Read the logs one last time after the process ends
@@ -679,6 +690,8 @@ class SimulationRunner:
                 if state.runner_status not in {
                     RunnerStatus.STOPPED,
                     RunnerStatus.FAILED,
+                    # Already published by _publish_completion_while_alive
+                    RunnerStatus.COMPLETED,
                 }:
                     manual_stop = simulation_id in cls._manual_stop_requests
                     desired_status = (
@@ -878,6 +891,51 @@ class SimulationRunner:
             logger.warning(f"Failed to read action log: {log_path}, error={e}")
             return position
     
+    @classmethod
+    def _publish_completion_while_alive(
+        cls, simulation_id: str, state: SimulationRunState
+    ) -> None:
+        """
+        Publish COMPLETED after every platform finished its last round while
+        the process stays alive in command-waiting mode (for interviews).
+
+        Keeps the same ingestion barrier as the exit path: graph memory is
+        drained (STOPPING) before COMPLETED becomes visible.
+        """
+        with cls._finalization_lock(simulation_id):
+            latest = cls.get_run_state(simulation_id)
+            if latest is not None:
+                state = latest
+            if state.runner_status != RunnerStatus.RUNNING:
+                return
+
+            desired_status = RunnerStatus.COMPLETED
+            error_message = None
+            state.twitter_running = False
+            state.reddit_running = False
+
+            if cls._graph_memory_enabled.get(simulation_id, False):
+                state.runner_status = RunnerStatus.STOPPING
+                cls._save_run_state(state)
+                cls._sync_simulation_status(simulation_id, RunnerStatus.STOPPING)
+                try:
+                    ZepGraphMemoryManager.stop_updater(simulation_id)
+                    cls._graph_memory_enabled.pop(simulation_id, None)
+                except Exception as error:
+                    logger.error(f"Failed to stop graph memory updater: {error}")
+                    desired_status = RunnerStatus.FAILED
+                    error_message = f"Zep graph write did not fully complete: {error}"
+
+            state.runner_status = desired_status
+            state.error = error_message
+            state.completed_at = datetime.now().isoformat()
+            cls._save_run_state(state)
+            cls._sync_simulation_status(simulation_id, desired_status, error_message)
+            logger.info(
+                f"Simulation rounds finished, environment kept alive for interviews: "
+                f"{simulation_id} ({desired_status.value})"
+            )
+
     @classmethod
     def _check_all_platforms_completed(cls, state: SimulationRunState) -> bool:
         """

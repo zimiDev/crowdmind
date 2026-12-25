@@ -494,7 +494,7 @@ class TwitterSimulationRunner:
         else:
             multiplier = 1.0
         
-        target_count = int(random.uniform(base_min, base_max) * multiplier)
+        target_count = max(1, int(random.uniform(base_min, base_max) * multiplier))
         
         # Compute the activation probability from each agent's configuration
         candidates = []
@@ -633,7 +633,7 @@ class TwitterSimulationRunner:
         for round_num in range(total_rounds):
             # Calculate the current simulated time
             simulated_minutes = round_num * minutes_per_round
-            simulated_hour = (simulated_minutes // 60) % 24
+            simulated_hour = (time_config.get("start_hour", 8) + simulated_minutes // 60) % 24
             simulated_day = simulated_minutes // (60 * 24) + 1
             
             # Get the agents activated this round

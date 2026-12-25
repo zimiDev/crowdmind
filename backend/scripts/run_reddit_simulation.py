@@ -491,7 +491,7 @@ class RedditSimulationRunner:
         else:
             multiplier = 1.0
         
-        target_count = int(random.uniform(base_min, base_max) * multiplier)
+        target_count = max(1, int(random.uniform(base_min, base_max) * multiplier))
         
         candidates = []
         for cfg in agent_configs:
@@ -625,7 +625,7 @@ class RedditSimulationRunner:
         
         for round_num in range(total_rounds):
             simulated_minutes = round_num * minutes_per_round
-            simulated_hour = (simulated_minutes // 60) % 24
+            simulated_hour = (time_config.get("start_hour", 8) + simulated_minutes // 60) % 24
             simulated_day = simulated_minutes // (60 * 24) + 1
             
             active_agents = self._get_active_agents_for_round(
