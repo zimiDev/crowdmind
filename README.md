@@ -38,6 +38,19 @@ CrowdMind then:
 
 **Use it for:** testing an announcement before publishing it, anticipating public reaction to a policy or price change, exploring scenarios in a story, or studying how opinions spread.
 
+## 📸 Screenshots
+
+<table>
+<tr>
+<td width="50%"><img src="./docs/screenshots/home.png" alt="Home: upload a document and ask a question"/><br/><sub><b>1. Upload a document and ask a question</b></sub></td>
+<td width="50%"><img src="./docs/screenshots/graph.png" alt="Knowledge graph of people and organizations"/><br/><sub><b>2. Knowledge graph of the people and organizations</b></sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="./docs/screenshots/report.png" alt="Prediction report"/><br/><sub><b>3. Prediction report written by the AI analyst</b></sub></td>
+<td width="50%"><img src="./docs/screenshots/chat.png" alt="Chat with agents and the report agent"/><br/><sub><b>4. Chat with the analyst or interview any agent</b></sub></td>
+</tr>
+</table>
+
 ## 🚀 Quick start
 
 ### 1. Requirements
@@ -80,7 +93,7 @@ Open **http://localhost:3000**.
 
 ### 5. Run your first simulation
 
-Click **Try an example** on the home page, then **Start Engine**. This loads a sample article and a ready-made question.
+Click **Try an example** on the home page, then **Start simulation**. This loads a sample article and a ready-made question.
 
 ## 🧠 How it works
 

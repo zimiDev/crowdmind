@@ -8,7 +8,13 @@ All notable changes to CrowdMind are documented here.
 - Home page: "Try an example" button with a sample document and question, guidance text for uploads and questions, example question chips, and an inline warning for unclear questions.
 - README rewritten with a plain-language overview, quick start, provider examples (Gemini, OpenAI, Claude, Ollama) and troubleshooting. The logo now adapts to GitHub's dark theme.
 
+### Changed
+- New dark CrowdMind theme across the whole app.
+- Home page copy rewritten in plain language; removed unverified claims.
+
 ### Fixed
+- Simulations never reached "completed", so reports could not be generated. The runner now publishes completion while keeping the environment alive for interviews.
+- Short simulations produced no agent activity because the simulated clock started at midnight. It now starts at 08:00, and at least one agent acts per round.
 - Simulations failed with `cannot import name 'FastMCP'`: pinned `mcp<2`, required by camel-ai.
 
 ## [0.1.0] - 2026-12-25
