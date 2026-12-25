@@ -65,10 +65,21 @@
     "orBrowse": "or click to browse files",
     "inputParams": "Input Parameters",
     "simulationPrompt": ">_ 02 / Simulation Prompt",
-    "promptPlaceholder": "// Describe your simulation or prediction requirement in natural language",
+    "promptPlaceholder": "Predict how [who] will react to [what] over [time period]…",
     "engineBadge": "Engine: CrowdMind-V1.0",
     "startEngine": "Start Engine",
-    "initializing": "Initializing..."
+    "initializing": "Initializing...",
+    "tryExample": "Try an example",
+    "uploadGuide": "Upload a document that describes a situation: a news article, report, policy draft or story. The people and organizations in it become the simulated agents.",
+    "promptGuide": "Ask what you want to predict: who reacts, to what, and over what period. Example: 'Predict how parents and students will react to a 20% tuition increase in the first month.'",
+    "examplePrompt": "Predict how residents, students and local businesses will react on social media to the bus fare increase during the first week, and which arguments will spread the most.",
+    "exampleQuestion1": "Predict how customers will react on social media to our new subscription price.",
+    "exampleQuestion2": "Predict how parents and students will react to a 20% tuition increase in the first month.",
+    "exampleQuestion3": "Predict public opinion on the new city parking rules during the first two weeks.",
+    "exampleQuestion4": "Predict which arguments will dominate the online debate after this announcement.",
+    "unclearWarning": "This doesn't look like a prediction question. Describe who should react to what, e.g. 'Predict how … will react to …'.",
+    "editQuestion": "Edit question",
+    "startAnyway": "Start anyway"
   },
   "main": {
     "layoutGraph": "Graph",

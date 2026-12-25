@@ -162,6 +162,11 @@
                   </div>
                 </div>
               </div>
+
+              <p class="guide-text">{{ $t('home.uploadGuide') }}</p>
+              <button type="button" class="example-btn" @click="loadExample" :disabled="loading">
+                {{ $t('home.tryExample') }}
+              </button>
             </div>
 
             <!-- Divider -->
@@ -176,6 +181,7 @@
               </div>
               <div class="input-wrapper">
                 <textarea
+                  ref="promptInput"
                   v-model="formData.simulationRequirement"
                   class="code-input"
                   :placeholder="$t('home.promptPlaceholder')"
@@ -183,6 +189,33 @@
                   :disabled="loading"
                 ></textarea>
                 <div class="model-badge">{{ $t('home.engineBadge') }}</div>
+              </div>
+
+              <p class="guide-text">{{ $t('home.promptGuide') }}</p>
+
+              <div class="chip-list">
+                <button
+                  v-for="key in exampleQuestionKeys"
+                  :key="key"
+                  type="button"
+                  class="question-chip"
+                  :disabled="loading"
+                  @click="useQuestion($t(key))"
+                >
+                  {{ $t(key) }}
+                </button>
+              </div>
+
+              <div v-if="showWarning" class="prompt-warning" role="alert">
+                <p>{{ $t('home.unclearWarning') }}</p>
+                <div class="warning-actions">
+                  <button type="button" class="warning-btn" @click="editQuestion">
+                    {{ $t('home.editQuestion') }}
+                  </button>
+                  <button type="button" class="warning-btn" @click="launch" :disabled="!canSubmit || loading">
+                    {{ $t('home.startAnyway') }}
+                  </button>
+                </div>
               </div>
             </div>
 
@@ -209,12 +242,41 @@
 </template>
 
 <script setup>
-import { ref, computed } from 'vue'
+import { ref, computed, watch, onBeforeUnmount } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import HistoryDatabase from '../components/HistoryDatabase.vue'
 import LanguageSwitcher from '../components/LanguageSwitcher.vue'
 
 const router = useRouter()
+const { t } = useI18n()
+
+// Built-in sample for first-time users
+const EXAMPLE_FILE_NAME = 'bus-fare-example.txt'
+const EXAMPLE_DOCUMENT = `City Council Announces Bus Fare Increase
+
+The Riverton City Council announced on Monday that public bus fares will rise from $1.50 to $2.50 starting next month. Mayor Laura Chen said the increase is needed to fund new electric buses and longer evening service.
+
+The Riverton Students Union criticized the decision, saying many students depend on buses and cannot afford the higher fare. Union president Omar Haddad called for a discounted student pass.
+
+Local business owner Maria Lopez, who runs a cafe near the central station, worries fewer people will come downtown. Meanwhile, the environmental group Green Riverton welcomed the investment in electric buses but asked the council to protect low-income riders.
+
+Transit Authority director James Patel said a reduced-fare program for seniors and low-income residents is being considered.
+`
+
+const exampleQuestionKeys = [
+  'home.exampleQuestion1',
+  'home.exampleQuestion2',
+  'home.exampleQuestion3',
+  'home.exampleQuestion4'
+]
+
+// Rough check: does the text read like a prediction question?
+const PREDICTION_WORDS = /\b(predict|forecast|react|reaction|response|respond|opinion|public|will|how|what|which|who|impact|effect|sentiment|debate|spread)/i
+const looksUnclear = (text) => {
+  const trimmed = text.trim()
+  return trimmed.split(/\s+/).length < 6 || !PREDICTION_WORDS.test(trimmed)
+}
 
 // Form data
 const formData = ref({
@@ -231,6 +293,24 @@ const isDragOver = ref(false)
 
 // File input ref
 const fileInput = ref(null)
+const promptInput = ref(null)
+
+// Unclear-question warning, shown after a short pause in typing
+const showWarning = ref(false)
+let warningTimer = null
+
+watch(() => formData.value.simulationRequirement, (text) => {
+  clearTimeout(warningTimer)
+  if (!text.trim() || !looksUnclear(text)) {
+    showWarning.value = false
+    return
+  }
+  warningTimer = setTimeout(() => {
+    showWarning.value = true
+  }, 600)
+})
+
+onBeforeUnmount(() => clearTimeout(warningTimer))
 
 // Computed: whether the form can be submitted
 const canSubmit = computed(() => {
@@ -283,6 +363,23 @@ const removeFile = (index) => {
   files.value.splice(index, 1)
 }
 
+// Fill in the sample document and its matching question
+const loadExample = () => {
+  if (loading.value) return
+  const sample = new File([EXAMPLE_DOCUMENT], EXAMPLE_FILE_NAME, { type: 'text/plain' })
+  files.value = files.value.filter(file => file.name !== EXAMPLE_FILE_NAME)
+  addFiles([sample])
+  formData.value.simulationRequirement = t('home.examplePrompt')
+}
+
+const useQuestion = (question) => {
+  formData.value.simulationRequirement = question
+}
+
+const editQuestion = () => {
+  promptInput.value?.focus()
+}
+
 // Scroll to the bottom
 const scrollToBottom = () => {
   window.scrollTo({
@@ -291,8 +388,19 @@ const scrollToBottom = () => {
   })
 }
 
-// Start simulation - navigate immediately; API calls happen on the Process page
+// Start button: warn first if the question looks unclear
 const startSimulation = () => {
+  if (!canSubmit.value || loading.value) return
+  if (looksUnclear(formData.value.simulationRequirement)) {
+    clearTimeout(warningTimer)
+    showWarning.value = true
+    return
+  }
+  launch()
+}
+
+// Start simulation - navigate immediately; API calls happen on the Process page
+const launch = () => {
   if (!canSubmit.value || loading.value) return
   
   // Store the data pending upload
@@ -748,6 +856,83 @@ const startSimulation = () => {
   cursor: pointer;
   font-size: 1.2rem;
   color: #999;
+}
+
+.guide-text {
+  margin: 10px 0 0;
+  font-size: 0.8rem;
+  line-height: 1.5;
+  color: #666;
+}
+
+.example-btn,
+.question-chip,
+.warning-btn {
+  border: 1px solid #DDD;
+  background: var(--white);
+  color: var(--black);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.example-btn {
+  margin-top: 12px;
+  padding: 8px 14px;
+  border-color: var(--black);
+  font-weight: 700;
+}
+
+.example-btn:hover:not(:disabled),
+.question-chip:hover:not(:disabled),
+.warning-btn:hover:not(:disabled) {
+  border-color: var(--orange);
+  color: var(--orange);
+}
+
+.example-btn:disabled,
+.question-chip:disabled,
+.warning-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.chip-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.question-chip {
+  padding: 6px 10px;
+  text-align: left;
+  line-height: 1.4;
+  background: #FAFAFA;
+}
+
+.prompt-warning {
+  margin-top: 12px;
+  padding: 12px 15px;
+  border: 1px solid var(--orange);
+  border-left-width: 3px;
+  font-size: 0.85rem;
+  line-height: 1.5;
+}
+
+.prompt-warning p {
+  margin: 0 0 10px;
+}
+
+.warning-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.warning-btn {
+  padding: 6px 12px;
 }
 
 .console-divider {
