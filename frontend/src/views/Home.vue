@@ -2,7 +2,7 @@
   <div class="home-container">
     <!-- Top navigation bar -->
     <nav class="navbar">
-      <div class="nav-brand">CROWDMIND</div>
+      <div class="nav-brand"><img src="../assets/logo/crowdmind-logo-dark.svg" alt="CrowdMind" class="brand-logo" /></div>
       <div class="nav-links">
         <LanguageSwitcher />
       </div>
@@ -14,7 +14,6 @@
         <div class="hero-left">
           <div class="tag-row">
             <span class="orange-tag">{{ $t('home.tagline') }}</span>
-            <span class="version-text">{{ $t('home.version') }}</span>
           </div>
           
           <h1 class="main-title">
@@ -24,11 +23,7 @@
           
           <div class="hero-desc">
             <p>
-              <i18n-t keypath="home.heroDesc" tag="span">
-                <template #brand><span class="highlight-bold">{{ $t('home.heroDescBrand') }}</span></template>
-                <template #agentScale><span class="highlight-orange">{{ $t('home.heroDescAgentScale') }}</span></template>
-                <template #optimalSolution><span class="highlight-code">{{ $t('home.heroDescOptimalSolution') }}</span></template>
-              </i18n-t>
+              {{ $t('home.heroDesc') }}
             </p>
             <p class="slogan-text">
               {{ $t('home.slogan') }}<span class="blinking-cursor">_</span>
@@ -41,7 +36,7 @@
         <div class="hero-right">
           <!-- Logo area -->
           <div class="logo-container">
-            <img src="../assets/logo/crowdmind-logo.svg" alt="CrowdMind Logo" class="hero-logo" />
+            <img src="../assets/logo/crowdmind-logo-dark.svg" alt="CrowdMind Logo" class="hero-logo" />
           </div>
           
           <button class="scroll-down-btn" @click="scrollToBottom">
@@ -66,12 +61,16 @@
           <!-- Metric cards -->
           <div class="metrics-row">
             <div class="metric-card">
-              <div class="metric-value">{{ $t('home.metricLowCost') }}</div>
-              <div class="metric-label">{{ $t('home.metricLowCostDesc') }}</div>
+              <div class="metric-value">{{ $t('home.metricLlm') }}</div>
+              <div class="metric-label">{{ $t('home.metricLlmDesc') }}</div>
             </div>
             <div class="metric-card">
-              <div class="metric-value">{{ $t('home.metricHighAvail') }}</div>
-              <div class="metric-label">{{ $t('home.metricHighAvailDesc') }}</div>
+              <div class="metric-value">{{ $t('home.metricPlatforms') }}</div>
+              <div class="metric-label">{{ $t('home.metricPlatformsDesc') }}</div>
+            </div>
+            <div class="metric-card">
+              <div class="metric-value">{{ $t('home.metricChat') }}</div>
+              <div class="metric-label">{{ $t('home.metricChatDesc') }}</div>
             </div>
           </div>
 
@@ -188,7 +187,6 @@
                   rows="6"
                   :disabled="loading"
                 ></textarea>
-                <div class="model-badge">{{ $t('home.engineBadge') }}</div>
               </div>
 
               <p class="guide-text">{{ $t('home.promptGuide') }}</p>
@@ -417,35 +415,19 @@ const launch = () => {
 </script>
 
 <style scoped>
-/* Global variables and reset */
-:root {
-  --black: #000000;
-  --white: #FFFFFF;
-  --orange: #FF4500;
-  --gray-light: #F5F5F5;
-  --gray-text: #666666;
-  --border: #E5E5E5;
-  /* 
-    Space Grotesk is the main heading font, JetBrains Mono the code/label font
-    Make sure these Google Fonts are included in index.html
-  */
-  --font-mono: 'JetBrains Mono', monospace;
-  --font-sans: 'Space Grotesk', system-ui, sans-serif;
-  --font-cn: system-ui, sans-serif;
-}
 
 .home-container {
   min-height: 100vh;
-  background: var(--white);
+  background: var(--bg);
   font-family: var(--font-sans);
-  color: var(--black);
+  color: var(--text);
 }
 
 /* Top navigation */
 .navbar {
   height: 60px;
-  background: var(--black);
-  color: var(--white);
+  background: var(--bg);
+  color: var(--on-accent);
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -453,9 +435,9 @@ const launch = () => {
 }
 
 .nav-brand {
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
   font-weight: 800;
-  letter-spacing: 1px;
+  letter-spacing: 0;
   font-size: 1.2rem;
 }
 
@@ -490,23 +472,23 @@ const launch = () => {
   align-items: center;
   gap: 15px;
   margin-bottom: 25px;
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
   font-size: 0.8rem;
 }
 
 .orange-tag {
-  background: var(--orange);
-  color: var(--white);
+  background: var(--accent);
+  color: var(--on-accent);
   padding: 4px 10px;
   font-weight: 700;
-  letter-spacing: 1px;
+  letter-spacing: 0;
   font-size: 0.75rem;
 }
 
 .version-text {
-  color: #999;
+  color: var(--text-3);
   font-weight: 500;
-  letter-spacing: 0.5px;
+  letter-spacing: 0;
 }
 
 .main-title {
@@ -515,20 +497,17 @@ const launch = () => {
   font-weight: 500;
   margin: 0 0 40px 0;
   letter-spacing: -2px;
-  color: var(--black);
+  color: var(--text);
 }
 
 .gradient-text {
-  background: linear-gradient(90deg, #000000 0%, #444444 100%);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  display: inline-block;
+  color: var(--text);
 }
 
 .hero-desc {
   font-size: 1.05rem;
   line-height: 1.8;
-  color: var(--gray-text);
+  color: var(--text-2);
   max-width: 640px;
   margin-bottom: 50px;
   font-weight: 400;
@@ -540,38 +519,38 @@ const launch = () => {
 }
 
 .highlight-bold {
-  color: var(--black);
+  color: var(--text);
   font-weight: 700;
 }
 
 .highlight-orange {
-  color: var(--orange);
+  color: var(--accent);
   font-weight: 700;
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
 }
 
 .highlight-code {
-  background: rgba(0, 0, 0, 0.05);
+  background: rgba(255, 255, 255, 0.05);
   padding: 2px 6px;
-  border-radius: 2px;
+  border-radius: 6px;
   font-family: var(--font-mono);
   font-size: 0.9em;
-  color: var(--black);
+  color: var(--text);
   font-weight: 600;
 }
 
 .slogan-text {
   font-size: 1.2rem;
   font-weight: 520;
-  color: var(--black);
-  letter-spacing: 1px;
-  border-left: 3px solid var(--orange);
+  color: var(--text);
+  letter-spacing: 0;
+  border-left: 3px solid var(--accent);
   padding-left: 15px;
   margin-top: 20px;
 }
 
 .blinking-cursor {
-  color: var(--orange);
+  color: var(--accent);
   animation: blink 1s step-end infinite;
   font-weight: 700;
 }
@@ -584,7 +563,7 @@ const launch = () => {
 .decoration-square {
   width: 16px;
   height: 16px;
-  background: var(--orange);
+  background: var(--accent);
 }
 
 .hero-right {
@@ -616,13 +595,14 @@ const launch = () => {
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  color: var(--orange);
+  color: var(--accent);
   font-size: 1.2rem;
   transition: all 0.2s;
+  border-radius: var(--radius);
 }
 
 .scroll-down-btn:hover {
-  border-color: var(--orange);
+  border-color: var(--accent);
 }
 
 /* Dashboard two-column layout */
@@ -646,9 +626,9 @@ const launch = () => {
 }
 
 .panel-header {
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
   font-size: 0.8rem;
-  color: #999;
+  color: var(--text-3);
   display: flex;
   align-items: center;
   gap: 8px;
@@ -656,7 +636,7 @@ const launch = () => {
 }
 
 .status-dot {
-  color: var(--orange);
+  color: var(--accent);
   font-size: 0.8rem;
 }
 
@@ -667,33 +647,36 @@ const launch = () => {
 }
 
 .section-desc {
-  color: var(--gray-text);
+  color: var(--text-2);
   margin-bottom: 25px;
   line-height: 1.6;
 }
 
 .metrics-row {
   display: flex;
+  flex-wrap: wrap;
   gap: 20px;
   margin-bottom: 15px;
 }
 
 .metric-card {
   border: 1px solid var(--border);
-  padding: 20px 30px;
-  min-width: 150px;
+  padding: 16px 18px;
+  flex: 1;
+  min-width: 140px;
+  border-radius: var(--radius);
 }
 
 .metric-value {
-  font-family: var(--font-mono);
-  font-size: 1.8rem;
-  font-weight: 520;
+  font-family: var(--font-sans);
+  font-size: 1.15rem;
+  font-weight: 600;
   margin-bottom: 5px;
 }
 
 .metric-label {
   font-size: 0.85rem;
-  color: #999;
+  color: var(--text-3);
 }
 
 /* Simulation workflow steps */
@@ -701,12 +684,13 @@ const launch = () => {
   border: 1px solid var(--border);
   padding: 30px;
   position: relative;
+  border-radius: var(--radius);
 }
 
 .steps-header {
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
   font-size: 0.8rem;
-  color: #999;
+  color: var(--text-3);
   margin-bottom: 25px;
   display: flex;
   align-items: center;
@@ -733,7 +717,7 @@ const launch = () => {
 .step-num {
   font-family: var(--font-mono);
   font-weight: 700;
-  color: var(--black);
+  color: var(--text);
   opacity: 0.3;
 }
 
@@ -749,7 +733,7 @@ const launch = () => {
 
 .step-desc {
   font-size: 0.85rem;
-  color: var(--gray-text);
+  color: var(--text-2);
 }
 
 /* Right interactive console */
@@ -758,8 +742,9 @@ const launch = () => {
 }
 
 .console-box {
-  border: 1px solid #CCC; /* outer solid line */
+  border: 1px solid var(--border-strong); /* outer solid line */
   padding: 8px; /* padding creates a double border look */
+  border-radius: var(--radius);
 }
 
 .console-section {
@@ -776,11 +761,11 @@ const launch = () => {
   margin-bottom: 15px;
   font-family: var(--font-mono);
   font-size: 0.75rem;
-  color: #666;
+  color: var(--text-2);
 }
 
 .upload-zone {
-  border: 1px dashed #CCC;
+  border: 1px dashed var(--border-strong);
   height: 200px;
   overflow-y: auto;
   display: flex;
@@ -788,7 +773,8 @@ const launch = () => {
   justify-content: center;
   cursor: pointer;
   transition: all 0.3s;
-  background: #FAFAFA;
+  background: var(--surface-2);
+  border-radius: var(--radius);
 }
 
 .upload-zone.has-files {
@@ -796,8 +782,8 @@ const launch = () => {
 }
 
 .upload-zone:hover {
-  background: #F0F0F0;
-  border-color: #999;
+  background: var(--surface-2);
+  border-color: var(--border-strong);
 }
 
 .upload-placeholder {
@@ -807,12 +793,13 @@ const launch = () => {
 .upload-icon {
   width: 40px;
   height: 40px;
-  border: 1px solid #DDD;
+  border: 1px solid var(--border);
   display: flex;
   align-items: center;
   justify-content: center;
   margin: 0 auto 15px;
-  color: #999;
+  color: var(--text-3);
+  border-radius: var(--radius);
 }
 
 .upload-title {
@@ -822,9 +809,9 @@ const launch = () => {
 }
 
 .upload-hint {
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
   font-size: 0.75rem;
-  color: #999;
+  color: var(--text-3);
 }
 
 .file-list {
@@ -838,11 +825,12 @@ const launch = () => {
 .file-item {
   display: flex;
   align-items: center;
-  background: var(--white);
+  background: var(--surface);
   padding: 8px 12px;
-  border: 1px solid #EEE;
-  font-family: var(--font-mono);
+  border: 1px solid var(--border);
+  font-family: var(--font-sans);
   font-size: 0.85rem;
+  border-radius: var(--radius);
 }
 
 .file-name {
@@ -855,40 +843,42 @@ const launch = () => {
   border: none;
   cursor: pointer;
   font-size: 1.2rem;
-  color: #999;
+  color: var(--text-3);
+  border-radius: var(--radius);
 }
 
 .guide-text {
   margin: 10px 0 0;
   font-size: 0.8rem;
   line-height: 1.5;
-  color: #666;
+  color: var(--text-2);
 }
 
 .example-btn,
 .question-chip,
 .warning-btn {
-  border: 1px solid #DDD;
-  background: var(--white);
-  color: var(--black);
-  font-family: var(--font-mono);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-family: var(--font-sans);
   font-size: 0.75rem;
   cursor: pointer;
   transition: all 0.2s;
+  border-radius: var(--radius);
 }
 
 .example-btn {
   margin-top: 12px;
   padding: 8px 14px;
-  border-color: var(--black);
+  border-color: var(--border-strong);
   font-weight: 700;
 }
 
 .example-btn:hover:not(:disabled),
 .question-chip:hover:not(:disabled),
 .warning-btn:hover:not(:disabled) {
-  border-color: var(--orange);
-  color: var(--orange);
+  border-color: var(--accent);
+  color: var(--accent);
 }
 
 .example-btn:disabled,
@@ -909,16 +899,18 @@ const launch = () => {
   padding: 6px 10px;
   text-align: left;
   line-height: 1.4;
-  background: #FAFAFA;
+  background: var(--surface-2);
+  border-radius: var(--radius);
 }
 
 .prompt-warning {
   margin-top: 12px;
   padding: 12px 15px;
-  border: 1px solid var(--orange);
+  border: 1px solid var(--accent);
   border-left-width: 3px;
   font-size: 0.85rem;
   line-height: 1.5;
+  border-radius: var(--radius);
 }
 
 .prompt-warning p {
@@ -946,21 +938,22 @@ const launch = () => {
   content: '';
   flex: 1;
   height: 1px;
-  background: #EEE;
+  background: var(--surface-2);
 }
 
 .console-divider span {
   padding: 0 15px;
   font-family: var(--font-mono);
   font-size: 0.7rem;
-  color: #BBB;
-  letter-spacing: 1px;
+  color: var(--text-3);
+  letter-spacing: 0;
 }
 
 .input-wrapper {
   position: relative;
-  border: 1px solid #DDD;
-  background: #FAFAFA;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  border-radius: var(--radius);
 }
 
 .code-input {
@@ -980,18 +973,18 @@ const launch = () => {
   position: absolute;
   bottom: 10px;
   right: 15px;
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
   font-size: 0.7rem;
-  color: #AAA;
+  color: var(--text-3);
 }
 
 .start-engine-btn {
   width: 100%;
-  background: var(--black);
-  color: var(--white);
+  background: var(--accent);
+  color: var(--on-accent);
   border: none;
   padding: 20px;
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
   font-weight: 700;
   font-size: 1.1rem;
   display: flex;
@@ -999,21 +992,22 @@ const launch = () => {
   align-items: center;
   cursor: pointer;
   transition: all 0.3s ease;
-  letter-spacing: 1px;
+  letter-spacing: 0;
   position: relative;
   overflow: hidden;
+  border-radius: var(--radius);
 }
 
 /* Clickable state (not disabled) */
 .start-engine-btn:not(:disabled) {
-  background: var(--black);
-  border: 1px solid var(--black);
+  background: var(--accent);
+  border: 1px solid var(--border-strong);
   animation: pulse-border 2s infinite;
 }
 
 .start-engine-btn:hover:not(:disabled) {
-  background: var(--orange);
-  border-color: var(--orange);
+  background: var(--accent);
+  border-color: var(--accent);
   transform: translateY(-2px);
 }
 
@@ -1022,18 +1016,18 @@ const launch = () => {
 }
 
 .start-engine-btn:disabled {
-  background: #E5E5E5;
-  color: #999;
+  background: var(--surface-3);
+  color: var(--text-3);
   cursor: not-allowed;
   transform: none;
-  border: 1px solid #E5E5E5;
+  border: 1px solid var(--border);
 }
 
 /* Guide animation: subtle border pulse */
 @keyframes pulse-border {
-  0% { box-shadow: 0 0 0 0 rgba(0, 0, 0, 0.2); }
-  70% { box-shadow: 0 0 0 6px rgba(0, 0, 0, 0); }
-  100% { box-shadow: 0 0 0 0 rgba(0, 0, 0, 0); }
+  0% { box-shadow: 0 0 0 0 rgba(255, 69, 0, 0.4); }
+  70% { box-shadow: 0 0 0 6px rgba(255, 69, 0, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(255, 69, 0, 0); }
 }
 
 /* Responsive */
@@ -1061,33 +1055,33 @@ const launch = () => {
 <style>
 /* English locale adjustments (unscoped to target html[lang]) */
 html[lang="en"] .main-title {
-  font-size: 3.5rem;
-  font-family: 'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-size: 3rem;
+  font-family: var(--font-sans);
   letter-spacing: -1px;
 }
 
 html[lang="en"] .hero-desc {
   text-align: left;
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-family: var(--font-sans);
   letter-spacing: 0;
 }
 
 html[lang="en"] .slogan-text {
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-family: var(--font-sans);
   letter-spacing: 0;
 }
 
 html[lang="en"] .tag-row {
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-family: var(--font-sans);
 }
 
 html[lang="en"] .navbar .nav-links {
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-family: var(--font-sans);
 }
 
 /* Left pane: system status + workflow */
 html[lang="en"] .status-section {
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-family: var(--font-sans);
 }
 
 html[lang="en"] .status-section .status-ready {
@@ -1095,21 +1089,21 @@ html[lang="en"] .status-section .status-ready {
 }
 
 html[lang="en"] .status-section .metric-value {
-  font-family: 'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-family: var(--font-sans);
   font-size: 1.4rem;
 }
 
 html[lang="en"] .workflow-list .step-title {
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-family: var(--font-sans);
 }
 
 html[lang="en"] .workflow-list .step-desc {
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif !important;
-  font-size: 0.72rem !important;
-  line-height: 1.4 !important;
+  font-family: var(--font-sans) !important;
+  font-size: 0.85rem !important;
+  line-height: 1.5 !important;
 }
 
 html[lang="en"] .workflow-list {
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-family: var(--font-sans);
 }
 </style>

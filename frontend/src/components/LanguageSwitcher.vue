@@ -63,18 +63,19 @@ onUnmounted(() => {
 .language-switcher {
   position: relative;
   display: inline-block;
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-sans);
 }
 
 /* Light theme (default - for white header backgrounds) */
 .switcher-trigger {
   background: transparent;
-  color: #333;
-  border: 1px solid #CCC;
+  color: var(--text);
+  border: 1px solid var(--border-strong);
   padding: 4px 12px;
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-sans);
   font-size: 0.8rem;
   cursor: pointer;
+  border-radius: 8px;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -82,7 +83,7 @@ onUnmounted(() => {
 }
 
 .switcher-trigger:hover {
-  border-color: #999;
+  border-color: var(--border-strong);
 }
 
 .caret {
@@ -94,8 +95,8 @@ onUnmounted(() => {
   top: 100%;
   right: 0;
   margin-top: 4px;
-  background: #FFFFFF;
-  border: 1px solid #DDD;
+  background: var(--surface);
+  border: 1px solid var(--border);
   list-style: none;
   padding: 4px 0;
   min-width: 100%;
@@ -106,18 +107,18 @@ onUnmounted(() => {
 .switcher-option {
   padding: 6px 12px;
   font-size: 0.8rem;
-  color: #333;
+  color: var(--text);
   cursor: pointer;
   white-space: nowrap;
   transition: background 0.15s;
 }
 
 .switcher-option:hover {
-  background: #F0F0F0;
+  background: var(--surface-2);
 }
 
 .switcher-option.active {
-  color: var(--orange, #FF4500);
+  color: var(--accent);
 }
 
 

@@ -1,0 +1,86 @@
+/* CrowdMind dark theme */
+:root {
+  color-scheme: dark;
+
+  --bg: #0E0E10;
+  --bg-log: #0A0A0C;
+  --surface: #16161A;
+  --surface-2: #1C1C22;
+  --surface-3: #26262E;
+  --border: #2A2A32;
+  --border-strong: #4A4A55;
+  --text: #F2F2F5;
+  --text-2: #A0A0AB;
+  --text-3: #85858F;
+  --muted: #6B6B76;
+  --accent: #FF4500;
+  --accent-hover: #FF5A1F;
+  --accent-soft: rgba(255, 69, 0, 0.12);
+  --on-accent: #FFFFFF;
+  --success: #22C55E;
+  --warning: #F59E0B;
+  --error: #EF4444;
+
+  --radius: 12px;
+  --shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+
+  --font-sans: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono', 'SF Mono', Consolas, monospace;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+}
+
+button,
+input,
+textarea,
+select {
+  font-family: inherit;
+  color: inherit;
+}
+
+input,
+textarea,
+select {
+  background-color: var(--surface-2);
+}
+
+::placeholder {
+  color: var(--text-3);
+  opacity: 1;
+}
+
+a {
+  color: var(--accent-hover);
+}
+
+::selection {
+  background: rgba(255, 69, 0, 0.4);
+}
+
+.brand-logo {
+  display: block;
+  height: 26px;
+  width: auto;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--surface-3);
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--border-strong);
+}

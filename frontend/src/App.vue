@@ -15,33 +15,10 @@
 }
 
 #app {
-  font-family: 'JetBrains Mono', 'Space Grotesk', monospace;
+  font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  color: #000000;
-  background-color: #ffffff;
-}
-
-/* Scrollbar styles */
-::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
-}
-
-::-webkit-scrollbar-track {
-  background: #f1f1f1;
-}
-
-::-webkit-scrollbar-thumb {
-  background: #000000;
-}
-
-::-webkit-scrollbar-thumb:hover {
-  background: #333333;
-}
-
-/* Global button styles */
-button {
-  font-family: inherit;
+  color: var(--text);
+  background-color: var(--bg);
 }
 </style>
