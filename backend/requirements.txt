@@ -21,6 +21,8 @@ httpx>=0.27.0
 # OASIS social simulation framework
 camel-oasis==0.2.5
 camel-ai==0.2.78
+# camel-ai imports mcp.server.FastMCP, which was removed in mcp 2.x
+mcp>=1.24,<2
 
 # ============= File processing =============
 PyMuPDF>=1.24.0
