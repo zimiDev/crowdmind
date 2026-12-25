@@ -1,0 +1,19 @@
+# Changelog
+
+All notable changes to CrowdMind are documented here.
+
+## [0.1.0] - 2026-12-25
+
+First CrowdMind release, by zimi.
+
+### Changed
+- Rebranded the project as **CrowdMind**, with a new name, logo, icon and README.
+- Translated the whole codebase to English: UI, API messages, logs, comments and every LLM prompt.
+- Rewrote the LLM prompts as English prompts, and updated the report and interview parsers to match.
+- Made English the default and only locale. Removed the Chinese locale, fonts and docs.
+- Made simulations region-neutral: a generic UTC daily activity pattern replaces the hard-coded China (UTC+8) schedule, and agent countries are inferred from the source material.
+- Made the LLM configuration provider-neutral, so it works with any OpenAI-compatible API.
+- `docker-compose.yml` now builds the image locally.
+
+### Removed
+- Upstream promotional material, sponsor branding, demo media and GitHub star-history tooling.
