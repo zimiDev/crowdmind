@@ -185,6 +185,7 @@ Frontend on port `3000`, backend on port `5001`.
 |---------|-----|
 | Backend exits with `LLM_API_KEY is not configured` | Fill in `.env` (see [Configuration](#-configuration)). |
 | Simulation fails with `cannot import name 'FastMCP'` | Reinstall dependencies: `cd backend && uv sync` (requires `mcp<2`). |
+| First simulation is stuck at round 0 | The first run downloads a ~1 GB model (`Twitter/twhin-bert-base`) from Hugging Face. Pre-download it: `cd backend && uv run python -c "from huggingface_hub import snapshot_download; snapshot_download('Twitter/twhin-bert-base')"` |
 | Port 3000 is already in use | `cd frontend && npx vite --port 3001` |
 | `429` / rate-limit errors | Free-tier limit reached. Use fewer rounds or wait a minute. |
 | `503` model overloaded (Gemini) | Switch `LLM_MODEL_NAME` to another model, e.g. `gemini-2.5-flash`. |
