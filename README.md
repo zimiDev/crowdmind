@@ -5,7 +5,7 @@
   <img src="./docs/logo-light.svg" alt="CrowdMind" width="420">
 </picture>
 
-**Simulate how people will react before it happens.**
+**Explore how simulated AI agents might react to a scenario.**
 
 Upload a document, ask a question, and let a crowd of AI agents debate it on simulated social networks.
 
@@ -22,7 +22,7 @@ Upload a document, ask a question, and let a crowd of AI agents debate it on sim
 
 ## ✨ What is CrowdMind?
 
-CrowdMind turns a document into a small simulated society and tells you how it is likely to react.
+CrowdMind turns a document into a small simulated society. It is an exploratory research prototype: agent-generated scenarios are not empirically validated forecasts or evidence of actual public opinion.
 
 **Example:** you upload a news article about a city raising bus fares and ask:
 
@@ -39,6 +39,8 @@ CrowdMind then:
 **Use it for:** testing an announcement before publishing it, anticipating public reaction to a policy or price change, exploring scenarios in a story, or studying how opinions spread.
 
 ## 📸 Screenshots
+
+This screenshot walkthrough is a preview of the workflow, not a hosted live simulation. To run your own simulation, follow Quick start.
 
 <table>
 <tr>
@@ -213,7 +215,7 @@ cd frontend && npm run build
 
 ## 👤 Author
 
-Developed and maintained by **[zimiDev](https://github.com/zimiDev)**. See [CHANGELOG.md](./CHANGELOG.md) for release notes.
+Maintained by **[zimiDev (Azimjon Yusupov)](https://github.com/zimiDev)** · [Portfolio](https://zimi.uz/). CrowdMind builds on the upstream MiroFish and OASIS projects credited below. See [CHANGELOG.md](./CHANGELOG.md) for release notes.
 
 ## 📄 License
 
