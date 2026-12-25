@@ -100,13 +100,13 @@ cd frontend && npm run build                     # frontend build check
 
 ## Author
 
-CrowdMind is developed and maintained by **zimi**.
+CrowdMind is developed and maintained by **[zimiDev](https://github.com/zimiDev)**.
 
 See [CHANGELOG.md](./CHANGELOG.md) for the full list of changes and improvements.
 
 ## License
 
-Copyright (C) 2026 zimi.
+© 2026 [zimiDev](https://github.com/zimiDev)
 
 CrowdMind is licensed under the GNU Affero General Public License v3.0 (AGPL-3.0). See [LICENSE](./LICENSE).
 

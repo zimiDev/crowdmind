@@ -5,7 +5,7 @@ description = "CrowdMind - A simple, general-purpose swarm intelligence engine t
 requires-python = ">=3.11,<3.13"
 license = { text = "AGPL-3.0" }
 authors = [
-    { name = "zimi" }
+    { name = "zimiDev" }
 ]
 
 dependencies = [

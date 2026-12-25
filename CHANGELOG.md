@@ -4,7 +4,7 @@ All notable changes to CrowdMind are documented here.
 
 ## [0.1.0] - 2026-12-25
 
-First CrowdMind release, by zimi.
+First CrowdMind release, by zimiDev.
 
 ### Changed
 - Rebranded the project as **CrowdMind**, with a new name, logo, icon and README.
