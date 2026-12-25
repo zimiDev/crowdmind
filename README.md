@@ -5,7 +5,6 @@
 <em>A swarm intelligence engine for social simulation and scenario forecasting</em>
 
 <p>
-<a href="https://github.com/zimiDev/crowdmind/actions/workflows/ci.yml"><img src="https://github.com/zimiDev/crowdmind/actions/workflows/ci.yml/badge.svg" alt="CI"/></a>
 <a href="./LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-blue.svg" alt="License: AGPL-3.0"/></a>
 <img src="https://img.shields.io/badge/python-3.11%20%7C%203.12-blue" alt="Python"/>
 <img src="https://img.shields.io/badge/vue-3-42b883" alt="Vue 3"/>
