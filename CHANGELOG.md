@@ -2,6 +2,15 @@
 
 All notable changes to CrowdMind are documented here.
 
+## [Unreleased]
+
+### Added
+- Home page: "Try an example" button with a sample document and question, guidance text for uploads and questions, example question chips, and an inline warning for unclear questions.
+- README rewritten with a plain-language overview, quick start, provider examples (Gemini, OpenAI, Claude, Ollama) and troubleshooting. The logo now adapts to GitHub's dark theme.
+
+### Fixed
+- Simulations failed with `cannot import name 'FastMCP'`: pinned `mcp<2`, required by camel-ai.
+
 ## [0.1.0] - 2026-12-25
 
 First CrowdMind release, by zimiDev.

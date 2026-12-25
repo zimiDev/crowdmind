@@ -1,113 +1,208 @@
 <div align="center">
 
-<img src="./frontend/src/assets/logo/crowdmind-logo.svg" alt="CrowdMind Logo" width="420"/>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./docs/logo-dark.svg">
+  <img src="./docs/logo-light.svg" alt="CrowdMind" width="420">
+</picture>
 
-<em>A swarm intelligence engine for social simulation and scenario forecasting</em>
+**Simulate how people will react before it happens.**
 
-<p>
-<a href="./LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-blue.svg" alt="License: AGPL-3.0"/></a>
-<img src="https://img.shields.io/badge/python-3.11%20%7C%203.12-blue" alt="Python"/>
-<img src="https://img.shields.io/badge/vue-3-42b883" alt="Vue 3"/>
-</p>
+Upload a document, ask a question, and let a crowd of AI agents debate it on simulated social networks.
 
+[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](./LICENSE)
+![Python](https://img.shields.io/badge/python-3.11%20%7C%203.12-3776ab)
+![Vue 3](https://img.shields.io/badge/vue-3-42b883)
+![Release](https://img.shields.io/github/v/release/zimiDev/crowdmind)
+
+[Quick start](#-quick-start) · [How it works](#-how-it-works) · [Configuration](#-configuration) · [Troubleshooting](#-troubleshooting)
 
 </div>
 
-## Overview
+---
 
-CrowdMind is a multi-agent social simulation tool. You upload seed material (reports, news, policy drafts, stories) and describe in natural language what you want to predict. CrowdMind builds a knowledge graph from the material, generates agent personas with their own memory and behavior, simulates their interactions on Twitter-like and Reddit-like platforms, and produces a prediction report. You can then chat with any simulated agent or with the report agent.
+## ✨ What is CrowdMind?
 
-## Workflow
+CrowdMind turns a document into a small simulated society and tells you how it is likely to react.
 
-1. **Graph Building**: seed extraction, memory injection and GraphRAG construction
-2. **Environment Setup**: entity relationship extraction, persona generation and agent configuration
-3. **Simulation**: parallel dual-platform simulation with temporal memory updates
-4. **Report Generation**: ReportAgent analyzes the post-simulation environment
-5. **Deep Interaction**: chat with agents in the simulated world or with ReportAgent
+**Example:** you upload a news article about a city raising bus fares and ask:
 
-Default simulation schedules use a generic daily activity pattern in UTC. The LLM adjusts it when the source material points to a particular audience or region.
+> *"Predict how residents, students and local businesses will react on social media during the first week."*
 
-## Setup
+CrowdMind then:
 
-### Prerequisites
+- finds the people and organizations in the article (the mayor, a student union, a café owner, an environmental group…)
+- turns each one into an AI agent with its own personality, opinions and memory
+- lets them post, comment, like and argue on a Twitter-like and a Reddit-like platform
+- writes a report on who took which side, which arguments spread and how opinion shifted
+- lets you chat with any agent afterwards ("Why did you criticize the mayor?")
 
-| Tool | Version | Check |
-|------|---------|-------|
-| Node.js | 18+ | `node -v` |
-| Python | 3.11 or 3.12 | `python --version` |
-| uv | latest | `uv --version` |
+**Use it for:** testing an announcement before publishing it, anticipating public reaction to a policy or price change, exploring scenarios in a story, or studying how opinions spread.
 
-### Configure `.env`
+## 🚀 Quick start
+
+### 1. Requirements
+
+| Tool | Version |
+|------|---------|
+| Node.js | 18+ |
+| Python | 3.11 or 3.12 |
+| [uv](https://docs.astral.sh/uv/) | latest |
+
+### 2. Get the code
+
+```bash
+git clone https://github.com/zimiDev/crowdmind.git
+cd crowdmind
+```
+
+### 3. Add your API keys
 
 ```bash
 cp .env.example .env
 ```
 
-| Key | Required | Description |
-|-----|----------|-------------|
-| `LLM_API_KEY` | yes | API key for any LLM service compatible with the OpenAI SDK |
-| `LLM_BASE_URL` | yes | Base URL of that service |
-| `LLM_MODEL_NAME` | yes | Model name |
-| `ZEP_API_KEY` | yes | Zep Cloud key for the memory graph ([app.getzep.com](https://app.getzep.com/)) |
-| `LLM_BOOST_API_KEY`, `LLM_BOOST_BASE_URL`, `LLM_BOOST_MODEL_NAME` | no | Optional second LLM for acceleration. Remove these lines from `.env` if unused |
+You need two keys:
 
-Token usage can be high. Start with a simulation of fewer than 40 rounds.
+- **An LLM key.** Any OpenAI-compatible provider works. For a free start, use Google Gemini (see [Configuration](#-configuration)).
+- **A Zep key** for the agents' memory graph. Free at [app.getzep.com](https://app.getzep.com/).
 
-## Local run
+### 4. Install and run
 
 ```bash
-npm run setup:all   # install root, frontend and backend dependencies
-npm run dev         # start backend and frontend
+npm run setup:all   # installs frontend and backend dependencies
+npm run dev         # starts the backend and the frontend
 ```
 
-- Frontend: `http://localhost:3000`
-- Backend API: `http://localhost:5001`
+Open **http://localhost:3000**.
 
-To start them individually, use `npm run backend` or `npm run frontend`.
+> 💡 On Linux without an NVIDIA GPU, install the CPU build of PyTorch first to avoid a multi-GB download:
+> `cd backend && uv pip install torch --index-url https://download.pytorch.org/whl/cpu`
 
-## Docker
+### 5. Run your first simulation
+
+Click **Try an example** on the home page, then **Start Engine**. This loads a sample article and a ready-made question.
+
+## 🧠 How it works
+
+| Step | What happens |
+|------|--------------|
+| **1. Knowledge graph** | The LLM reads your document and extracts people, organizations and how they relate. These are stored in a Zep knowledge graph. |
+| **2. Agent setup** | Each entity becomes an agent with a persona (background, opinions, posting style). CrowdMind configures the simulation: how long it runs and when each agent is active. |
+| **3. Simulation** | Agents interact on two simulated platforms (Twitter-like and Reddit-like) using the [OASIS](https://github.com/camel-ai/oasis) engine. After each round their actions are saved to memory, so they remember what happened. |
+| **4. Report** | A report agent analyzes the simulation, interviews agents and writes a prediction report. |
+| **5. Interaction** | Chat with any agent or ask the report agent follow-up questions. |
+
+```
+Browser (Vue 3) ──HTTP──▶ Backend (Flask)
+                             ├── LLM (any OpenAI-compatible API)
+                             ├── Zep Cloud (knowledge graph + agent memory)
+                             └── OASIS (Twitter / Reddit simulation)
+```
+
+## ⚙️ Configuration
+
+All settings are in `.env`.
+
+| Key | Required | Description |
+|-----|:--------:|-------------|
+| `LLM_API_KEY` | ✅ | API key of your LLM provider |
+| `LLM_BASE_URL` | ✅ | OpenAI-compatible endpoint of that provider |
+| `LLM_MODEL_NAME` | ✅ | Model name |
+| `ZEP_API_KEY` | ✅ | Zep Cloud API key |
+| `LLM_BOOST_API_KEY`, `LLM_BOOST_BASE_URL`, `LLM_BOOST_MODEL_NAME` | | Optional second (faster) LLM. Delete these lines if unused. |
+
+<details>
+<summary><b>Google Gemini (free tier)</b></summary>
+
+Get a key at [aistudio.google.com/apikey](https://aistudio.google.com/apikey).
+
+```env
+LLM_API_KEY=your-gemini-key
+LLM_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai/
+LLM_MODEL_NAME=gemini-2.5-flash
+```
+</details>
+
+<details>
+<summary><b>OpenAI</b></summary>
+
+```env
+LLM_API_KEY=sk-...
+LLM_BASE_URL=https://api.openai.com/v1
+LLM_MODEL_NAME=gpt-4o-mini
+```
+</details>
+
+<details>
+<summary><b>Anthropic Claude</b></summary>
+
+```env
+LLM_API_KEY=sk-ant-...
+LLM_BASE_URL=https://api.anthropic.com/v1/
+LLM_MODEL_NAME=claude-sonnet-5-6
+```
+</details>
+
+<details>
+<summary><b>Ollama (local)</b></summary>
+
+Needs a machine with enough RAM or a GPU; simulations are slow on CPU.
+
+```env
+LLM_API_KEY=ollama
+LLM_BASE_URL=http://localhost:11434/v1
+LLM_MODEL_NAME=llama3.1
+```
+</details>
+
+> ⚠️ Simulations make many LLM calls. Start with a short document and **5–10 rounds**, especially on a free tier.
+
+## 🐳 Docker
 
 ```bash
-cp .env.example .env   # then fill in your keys
+cp .env.example .env   # fill in your keys
 docker compose up -d --build
 ```
 
-The container reads `.env` from the project root and exposes ports 3000 (frontend) and 5001 (backend).
+Frontend on port `3000`, backend on port `5001`.
 
-## Project structure
+## 🛠 Troubleshooting
+
+| Problem | Fix |
+|---------|-----|
+| Backend exits with `LLM_API_KEY is not configured` | Fill in `.env` (see [Configuration](#-configuration)). |
+| Simulation fails with `cannot import name 'FastMCP'` | Reinstall dependencies: `cd backend && uv sync` (requires `mcp<2`). |
+| Port 3000 is already in use | `cd frontend && npx vite --port 3001` |
+| `429` / rate-limit errors | Free-tier limit reached. Use fewer rounds or wait a minute. |
+| `503` model overloaded (Gemini) | Switch `LLM_MODEL_NAME` to another model, e.g. `gemini-2.5-flash`. |
+
+## 📁 Project structure
 
 ```
 crowdmind/
-├── backend/            # Flask API, simulation services, Zep memory graph, report agent
-│   ├── app/            # API routes, services, models, utils
-│   ├── scripts/        # OASIS simulation runners (Twitter / Reddit)
-│   └── tests/          # pytest suite
-├── frontend/           # Vue 3 + Vite web app
-├── locales/            # UI and API strings (en)
+├── backend/        Flask API, simulation services, report agent
+│   ├── app/        routes, services, models, utils
+│   ├── scripts/    OASIS simulation runners
+│   └── tests/      pytest suite
+├── frontend/       Vue 3 + Vite web app
+├── locales/        UI text
 ├── Dockerfile
 └── docker-compose.yml
 ```
 
-## Testing
+## 🧪 Testing
 
 ```bash
-cd backend && uv run python -m pytest tests -q   # backend tests
-cd frontend && npm run build                     # frontend build check
+cd backend && uv run python -m pytest tests -q
+cd frontend && npm run build
 ```
 
-> On Linux without a GPU, install the CPU build of PyTorch first to avoid a multi-GB download:
-> `uv pip install torch --index-url https://download.pytorch.org/whl/cpu`
+## 👤 Author
 
-## Author
+Developed and maintained by **[zimiDev](https://github.com/zimiDev)**. See [CHANGELOG.md](./CHANGELOG.md) for release notes.
 
-CrowdMind is developed and maintained by **[zimiDev](https://github.com/zimiDev)**.
+## 📄 License
 
-See [CHANGELOG.md](./CHANGELOG.md) for the full list of changes and improvements.
-
-## License
-
-© 2026 [zimiDev](https://github.com/zimiDev)
-
-CrowdMind is licensed under the GNU Affero General Public License v3.0 (AGPL-3.0). See [LICENSE](./LICENSE).
+© 2026 [zimiDev](https://github.com/zimiDev). Licensed under the [GNU AGPL-3.0](./LICENSE).
 
 CrowdMind is based on [MiroFish](https://github.com/666ghj/MiroFish). Its simulation engine is [OASIS](https://github.com/camel-ai/oasis) by CAMEL-AI.
