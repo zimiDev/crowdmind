@@ -1,29 +1,23 @@
-FROM python:3.11
+FROM node:22-bookworm-slim AS frontend
+WORKDIR /src
+COPY frontend/package*.json ./frontend/
+RUN npm ci --prefix frontend
+COPY frontend ./frontend
+COPY locales ./locales
+RUN npm run build --prefix frontend
 
-# Install Node.js (>=18) and required tools
-RUN apt-get update \
-  && apt-get install -y --no-install-recommends nodejs npm \
-  && rm -rf /var/lib/apt/lists/*
-
-# Copy uv from the official uv image
-COPY --from=ghcr.io/astral-sh/uv:0.9.26 /uv /uvx /bin/
-
+FROM python:3.11-slim
+COPY --from=ghcr.io/astral-sh/uv:0.9.26 /uv /bin/uv
 WORKDIR /app
-
-# Copy dependency manifests first to use the cache
-COPY package.json package-lock.json ./
-COPY frontend/package.json frontend/package-lock.json ./frontend/
-COPY backend/pyproject.toml backend/uv.lock ./backend/
-
-# Install dependencies (Node + Python)
-RUN npm ci \
-  && npm ci --prefix frontend \
-  && cd backend && uv sync --frozen
-
-# Copy the project source
-COPY . .
-
-EXPOSE 3000 5001
-
-# Start frontend and backend together (development mode)
-CMD ["npm", "run", "dev"]
+ENV PYTHONUNBUFFERED=1 FLASK_HOST=0.0.0.0 FLASK_PORT=3000
+COPY backend/requirements*.txt ./backend/
+RUN uv venv /app/backend/.venv \
+    && uv pip install --python /app/backend/.venv/bin/python torch==2.9.1 --index-url https://download.pytorch.org/whl/cpu \
+    && uv pip install --python /app/backend/.venv/bin/python -r backend/requirements.txt -r backend/requirements-prod.txt
+COPY backend ./backend
+COPY --from=frontend /src/frontend/dist ./frontend/dist
+RUN useradd -m -u 10001 crowdmind && mkdir -p backend/uploads backend/logs && chown -R crowdmind:crowdmind backend/uploads backend/logs
+USER crowdmind
+WORKDIR /app/backend
+EXPOSE 3000
+CMD ["/app/backend/.venv/bin/python", "serve.py"]

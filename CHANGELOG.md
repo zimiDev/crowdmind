@@ -5,6 +5,16 @@ All notable changes to CrowdMind are documented here.
 ## [Unreleased]
 
 ### Added
+- API-key-free deterministic browser sandbox with scenario comparison, opinion distributions, agent inspection, round history and a reproducible micro-benchmark.
+- Single-operator authentication, configurable CORS allowlist, API error redaction, production same-origin WSGI serving and security tests.
+- Launch materials, a separate opt-in Pages demo workflow and contributor instructions.
+
+### Changed
+- Aligned Node.js requirements with Vite 7; CI uses Node 22 and an explicit CPU torch install.
+- Docker builds static frontend assets and serves them with Waitress instead of development servers.
+- Clarified the exploratory nature of simulation outputs and upstream attribution.
+
+### Earlier additions
 - Home page: "Try an example" button with a sample document and question, guidance text for uploads and questions, example question chips, and an inline warning for unclear questions.
 - README rewritten with a plain-language overview, quick start, provider examples (Gemini, OpenAI, Claude, Ollama) and troubleshooting. The logo now adapts to GitHub's dark theme.
 

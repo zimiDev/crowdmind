@@ -5,7 +5,7 @@
   <img src="./docs/logo-light.svg" alt="CrowdMind" width="420">
 </picture>
 
-**Simulate how people will react before it happens.**
+**Explore how a simulated crowd might react.**
 
 Upload a document, ask a question, and let a crowd of AI agents debate it on simulated social networks.
 
@@ -22,7 +22,7 @@ Upload a document, ask a question, and let a crowd of AI agents debate it on sim
 
 ## ✨ What is CrowdMind?
 
-CrowdMind turns a document into a small simulated society and tells you how it is likely to react.
+CrowdMind turns a document into a small simulated society and explores possible reactions. Simulated personas are not representative samples of real people; results are exploratory, not validated forecasts.
 
 **Example:** you upload a news article about a city raising bus fares and ask:
 
@@ -37,6 +37,17 @@ CrowdMind then:
 - lets you chat with any agent afterwards ("Why did you criticize the mayor?")
 
 **Use it for:** testing an announcement before publishing it, anticipating public reaction to a policy or price change, exploring scenarios in a story, or studying how opinions spread.
+
+## Try the interactive sandbox (no API keys)
+
+The browser-only sandbox compares two fictional scenarios, displays opinion distributions and lets you inspect eight personas over five rounds. It is a **deterministic rule-based illustration**, not the LLM-powered production simulation or a forecast.
+
+```bash
+python -m http.server 8080 --directory frontend/public/demo
+# Visit http://localhost:8080
+```
+
+The demo can also be opened at `/demo/` while running the app. Maintainers can deploy it through GitHub Pages: configure Pages to use GitHub Actions, then run **Publish interactive demo**. See [launch notes](docs/launch/README.md) and the [32-second screenshot walkthrough](docs/launch/walkthrough.mp4).
 
 ## 📸 Screenshots
 
@@ -57,7 +68,7 @@ CrowdMind then:
 
 | Tool | Version |
 |------|---------|
-| Node.js | 18+ |
+| Node.js | 20.19+ or 22.12+ |
 | Python | 3.11 or 3.12 |
 | [uv](https://docs.astral.sh/uv/) | latest |
 
@@ -88,8 +99,7 @@ npm run dev         # starts the backend and the frontend
 
 Open **http://localhost:3000**.
 
-> 💡 On Linux without an NVIDIA GPU, install the CPU build of PyTorch first to avoid a multi-GB download:
-> `cd backend && uv pip install torch --index-url https://download.pytorch.org/whl/cpu`
+> 💡 On Linux without an NVIDIA GPU, use `npm run setup && npm run setup:backend:cpu` instead of `npm run setup:all`. This installs CPU-only PyTorch. Keep `uv run --no-sync` for this environment to avoid reinstalling GPU dependencies.
 
 ### 5. Run your first simulation
 
@@ -177,7 +187,7 @@ cp .env.example .env   # fill in your keys
 docker compose up -d --build
 ```
 
-Frontend on port `3000`, backend on port `5001`.
+The production container serves the built frontend and API from the same origin on port `3000`, bound to localhost by default. Set both `CROWDMIND_USERNAME` and `CROWDMIND_PASSWORD` in `.env`. For remote use, place it behind HTTPS. It is a single-operator app, not a multi-tenant service.
 
 ## 🛠 Troubleshooting
 
@@ -185,7 +195,7 @@ Frontend on port `3000`, backend on port `5001`.
 |---------|-----|
 | Backend exits with `LLM_API_KEY is not configured` | Fill in `.env` (see [Configuration](#-configuration)). |
 | Simulation fails with `cannot import name 'FastMCP'` | Reinstall dependencies: `cd backend && uv sync` (requires `mcp<2`). |
-| First simulation is stuck at round 0 | The first run downloads a ~1 GB model (`Twitter/twhin-bert-base`) from Hugging Face. Pre-download it: `cd backend && uv run python -c "from huggingface_hub import snapshot_download; snapshot_download('Twitter/twhin-bert-base')"` |
+| First simulation is stuck at round 0 | The first run downloads a ~1 GB model (`Twitter/twhin-bert-base`) from Hugging Face. Pre-download it: `cd backend && uv run --no-sync python -c "from huggingface_hub import snapshot_download; snapshot_download('Twitter/twhin-bert-base')"` |
 | Port 3000 is already in use | `cd frontend && npx vite --port 3001` |
 | `429` / rate-limit errors | Free-tier limit reached. Use fewer rounds or wait a minute. |
 | `503` model overloaded (Gemini) | Switch `LLM_MODEL_NAME` to another model, e.g. `gemini-2.5-flash`. |
@@ -207,16 +217,33 @@ crowdmind/
 ## 🧪 Testing
 
 ```bash
-cd backend && uv run python -m pytest tests -q
-cd frontend && npm run build
+(cd backend && uv run --no-sync python -m pytest tests -q)
+(cd frontend && npm test && npm run build)
 ```
+
+### Sandbox benchmark
+
+```bash
+node frontend/tests/benchmark.mjs 1000
+```
+
+Reports local runtime for the tiny deterministic comparison only; it does not measure OASIS, Zep or LLM latency or forecasting accuracy.
+
+## Security and responsible use
+
+- Keep the development service on loopback. The Docker deployment uses an authenticated single-process WSGI server.
+- Use a strong operator password, HTTPS for remote access, and a trusted reverse proxy with rate limits.
+- Uploaded material and generated agent interactions may be processed by configured LLM and Zep providers. Do not upload sensitive material without authorization.
+- Avoid presenting synthetic opinions as evidence of actual public sentiment.
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for test and contribution guidance.
 
 ## 👤 Author
 
-Developed and maintained by **[zimiDev](https://github.com/zimiDev)**. See [CHANGELOG.md](./CHANGELOG.md) for release notes.
+Adapted and maintained by **[zimiDev](https://github.com/zimiDev)**. See [CHANGELOG.md](./CHANGELOG.md) for release notes.
 
 ## 📄 License
 
-© 2026 [zimiDev](https://github.com/zimiDev). Licensed under the [GNU AGPL-3.0](./LICENSE).
+CrowdMind modifications by [zimiDev](https://github.com/zimiDev). Licensed under the [GNU AGPL-3.0](./LICENSE).
 
 CrowdMind is based on [MiroFish](https://github.com/666ghj/MiroFish). Its simulation engine is [OASIS](https://github.com/camel-ai/oasis) by CAMEL-AI.
