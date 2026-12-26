@@ -6,9 +6,9 @@
       <div class="header-tools">
         <button class="tool-btn" @click="$emit('refresh')" :disabled="loading" :title="$t('graph.refreshGraph')">
           <span class="icon-refresh" :class="{ 'spinning': loading }">↻</span>
-          <span class="btn-text">Refresh</span>
+          <span class="btn-text">{{ $t('graph.refresh') }}</span>
         </button>
-        <button class="tool-btn" @click="$emit('toggle-maximize')" :title="$t('graph.toggleMaximize')">
+        <button class="tool-btn" @click="$emit('toggle-maximize')" :title="$t('graph.toggleMaximize')" :aria-label="$t('graph.toggleMaximize')">
           <span class="icon-maximize">⛶</span>
         </button>
       </div>
@@ -61,21 +61,21 @@
           <!-- Node details -->
           <div v-if="selectedItem.type === 'node'" class="detail-content">
             <div class="detail-row">
-              <span class="detail-label">Name:</span>
+              <span class="detail-label">{{ $t('graph.nameLabel') }}</span>
               <span class="detail-value">{{ selectedItem.data.name }}</span>
             </div>
             <div class="detail-row">
-              <span class="detail-label">UUID:</span>
+              <span class="detail-label">{{ $t('graph.uuidLabel') }}</span>
               <span class="detail-value uuid-text">{{ selectedItem.data.uuid }}</span>
             </div>
             <div class="detail-row" v-if="selectedItem.data.created_at">
-              <span class="detail-label">Created:</span>
+              <span class="detail-label">{{ $t('graph.createdLabel') }}</span>
               <span class="detail-value">{{ formatDateTime(selectedItem.data.created_at) }}</span>
             </div>
             
             <!-- Properties -->
             <div class="detail-section" v-if="selectedItem.data.attributes && Object.keys(selectedItem.data.attributes).length > 0">
-              <div class="section-title">Properties:</div>
+              <div class="section-title">{{ $t('graph.propertiesLabel') }}</div>
               <div class="properties-list">
                 <div v-for="(value, key) in selectedItem.data.attributes" :key="key" class="property-item">
                   <span class="property-key">{{ key }}:</span>
@@ -128,7 +128,7 @@
                   
                   <div class="self-loop-item-content" v-show="expandedSelfLoops.has(loop.uuid || idx)">
                     <div class="detail-row" v-if="loop.uuid">
-                      <span class="detail-label">UUID:</span>
+                      <span class="detail-label">{{ $t('graph.uuidLabel') }}</span>
                       <span class="detail-value uuid-text">{{ loop.uuid }}</span>
                     </div>
                     <div class="detail-row" v-if="loop.fact">
@@ -140,7 +140,7 @@
                       <span class="detail-value">{{ loop.fact_type }}</span>
                     </div>
                     <div class="detail-row" v-if="loop.created_at">
-                      <span class="detail-label">Created:</span>
+                      <span class="detail-label">{{ $t('graph.createdLabel') }}</span>
                       <span class="detail-value">{{ formatDateTime(loop.created_at) }}</span>
                     </div>
                     <div v-if="loop.episodes && loop.episodes.length > 0" class="self-loop-episodes">
@@ -161,7 +161,7 @@
               </div>
               
               <div class="detail-row">
-                <span class="detail-label">UUID:</span>
+                <span class="detail-label">{{ $t('graph.uuidLabel') }}</span>
                 <span class="detail-value uuid-text">{{ selectedItem.data.uuid }}</span>
               </div>
               <div class="detail-row">
@@ -188,7 +188,7 @@
               </div>
               
               <div class="detail-row" v-if="selectedItem.data.created_at">
-                <span class="detail-label">Created:</span>
+                <span class="detail-label">{{ $t('graph.createdLabel') }}</span>
                 <span class="detail-value">{{ formatDateTime(selectedItem.data.created_at) }}</span>
               </div>
               <div class="detail-row" v-if="selectedItem.data.valid_at">
@@ -227,10 +227,10 @@
     <!-- Edge label toggle -->
     <div v-if="graphData" class="edge-labels-toggle">
       <label class="toggle-switch">
-        <input type="checkbox" v-model="showEdgeLabels" />
+        <input type="checkbox" v-model="showEdgeLabels" :aria-label="$t('graph.showEdgeLabels')" @change="edgeLabelsChosen = true" />
         <span class="slider"></span>
       </label>
-      <span class="toggle-label">Show Edge Labels</span>
+      <span class="toggle-label">{{ $t('graph.showEdgeLabels') }}</span>
     </div>
   </div>
 </template>
@@ -252,6 +252,9 @@ const graphContainer = ref(null)
 const graphSvg = ref(null)
 const selectedItem = ref(null)
 const showEdgeLabels = ref(true) // show edge labels by default
+// Above this size edge labels start hidden, unless the user chose otherwise
+const EDGE_LABEL_NODE_LIMIT = 800
+let edgeLabelsChosen = false
 const expandedSelfLoops = ref(new Set()) // expanded self-loop items
 const showSimulationFinishedHint = ref(false) // notice after the simulation ends
 const wasSimulating = ref(false) // tracks whether a simulation was previously running
@@ -324,10 +327,39 @@ const closeDetailPanel = () => {
 let currentSimulation = null
 let linkLabelsRef = null
 let linkLabelBgRef = null
+let positionLabelsRef = null
+let nodesRef = []
+let lastSignature = ''
+let lastSvg = null
+
+// Label widths are measured once per name on a canvas: getBBox on every tick forces layout
+const labelWidths = new Map()
+const measureContext = document.createElement('canvas').getContext('2d')
+const labelWidth = (text) => {
+  let width = labelWidths.get(text)
+  if (width === undefined) {
+    measureContext.font = '9px system-ui, sans-serif'
+    width = measureContext.measureText(text).width
+    labelWidths.set(text, width)
+  }
+  return width
+}
+const LABEL_HEIGHT = 11
+
+const graphSignature = (data) => JSON.stringify([
+  (data.nodes || []).map(n => [n.uuid, n.name, n.labels]),
+  (data.edges || []).map(e => [e.uuid, e.source_node_uuid, e.target_node_uuid, e.name, e.fact_type])
+])
 
 const renderGraph = () => {
   if (!graphSvg.value || !props.graphData) return
   
+  // Keep the positions of nodes that stay, so updates do not reshuffle the layout
+  const previous = new Map(nodesRef.map(n => [n.id, n]))
+  nodesRef = []
+  lastSvg = graphSvg.value
+  positionLabelsRef = null
+
   // Stop the previous simulation
   if (currentSimulation) {
     currentSimulation.stop()
@@ -353,12 +385,18 @@ const renderGraph = () => {
   const nodeMap = {}
   nodesData.forEach(n => nodeMap[n.uuid] = n)
   
-  const nodes = nodesData.map(n => ({
-    id: n.uuid,
-    name: n.name || 'Unnamed',
-    type: n.labels?.find(l => l !== 'Entity') || 'Entity',
-    rawData: n
-  }))
+  const nodes = nodesData.map(n => {
+    const old = previous.get(n.uuid)
+    return {
+      id: n.uuid,
+      name: n.name || 'Unnamed',
+      type: n.labels?.find(l => l !== 'Entity') || 'Entity',
+      rawData: n,
+      ...(old && { x: old.x, y: old.y, vx: old.vx, vy: old.vy })
+    }
+  })
+  nodesRef = nodes
+  if (!edgeLabelsChosen) showEdgeLabels.value = nodes.length <= EDGE_LABEL_NODE_LIMIT
   
   const nodeIds = new Set(nodes.map(n => n.id))
   
@@ -643,6 +681,11 @@ const renderGraph = () => {
       }
     })
   
+  // Label boxes have a fixed size; ticks only move them
+  linkLabelBg
+    .attr('width', d => labelWidth(d.name) + 8)
+    .attr('height', LABEL_HEIGHT + 4)
+
   // Keep references so visibility can be controlled externally
   linkLabelsRef = linkLabels
   linkLabelBgRef = linkLabelBg
@@ -738,31 +781,25 @@ const renderGraph = () => {
     .style('pointer-events', 'none')
     .style('font-family', 'system-ui, sans-serif')
 
+  const positionEdgeLabels = () => {
+    linkLabels.each(function(d) {
+      const mid = getLinkMidpoint(d)
+      d.mid = mid
+      this.setAttribute('x', mid.x)
+      this.setAttribute('y', mid.y)
+    })
+    linkLabelBg.each(function(d) {
+      this.setAttribute('x', d.mid.x - labelWidth(d.name) / 2 - 4)
+      this.setAttribute('y', d.mid.y - LABEL_HEIGHT / 2 - 2)
+    })
+  }
+  positionLabelsRef = positionEdgeLabels
+
   simulation.on('tick', () => {
     // Update curve paths
     link.attr('d', d => getLinkPath(d))
-    
-    // Update edge label positions (no rotation; horizontal is clearer)
-    linkLabels.each(function(d) {
-      const mid = getLinkMidpoint(d)
-      d3.select(this)
-        .attr('x', mid.x)
-        .attr('y', mid.y)
-        .attr('transform', '') // remove rotation, keep horizontal
-    })
-    
-    // Update edge label backgrounds
-    linkLabelBg.each(function(d, i) {
-      const mid = getLinkMidpoint(d)
-      const textEl = linkLabels.nodes()[i]
-      const bbox = textEl.getBBox()
-      d3.select(this)
-        .attr('x', mid.x - bbox.width / 2 - 4)
-        .attr('y', mid.y - bbox.height / 2 - 2)
-        .attr('width', bbox.width + 8)
-        .attr('height', bbox.height + 4)
-        .attr('transform', '') // remove rotation
-    })
+
+    if (showEdgeLabels.value) positionEdgeLabels()
 
     node
       .attr('cx', d => d.x)
@@ -783,12 +820,27 @@ const renderGraph = () => {
   })
 }
 
-watch(() => props.graphData, () => {
-  nextTick(renderGraph)
-}, { deep: true })
+watch(() => props.graphData, (data) => {
+  if (!data) {
+    lastSignature = ''
+    return
+  }
+  nextTick(() => {
+    const signature = graphSignature(data)
+    // Polling often returns the same graph: keep the drawing, just refresh the details
+    if (signature === lastSignature && lastSvg === graphSvg.value) {
+      const byId = new Map((data.nodes || []).map(n => [n.uuid, n]))
+      nodesRef.forEach(n => { n.rawData = byId.get(n.id) || n.rawData })
+      return
+    }
+    lastSignature = signature
+    renderGraph()
+  })
+})
 
 // Watch the edge label toggle
 watch(showEdgeLabels, (newVal) => {
+  if (newVal) positionLabelsRef?.()
   if (linkLabelsRef) {
     linkLabelsRef.style('display', newVal ? 'block' : 'none')
   }
@@ -797,8 +849,10 @@ watch(showEdgeLabels, (newVal) => {
   }
 })
 
+let resizeTimer = null
 const handleResize = () => {
-  nextTick(renderGraph)
+  clearTimeout(resizeTimer)
+  resizeTimer = setTimeout(renderGraph, 200)
 }
 
 onMounted(() => {
@@ -807,6 +861,7 @@ onMounted(() => {
 
 onUnmounted(() => {
   window.removeEventListener('resize', handleResize)
+  clearTimeout(resizeTimer)
   if (currentSimulation) {
     currentSimulation.stop()
   }

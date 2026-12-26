@@ -157,7 +157,7 @@
                 <div class="tools-card-name">{{ $t('step5.reportAgentChat') }}</div>
                 <div class="tools-card-subtitle">{{ $t('step5.reportAgentDesc') }}</div>
               </div>
-              <button class="tools-card-toggle" @click="showToolsDetail = !showToolsDetail">
+              <button class="tools-card-toggle" :aria-label="$t('step5.toggleTools')" :aria-expanded="showToolsDetail" @click="showToolsDetail = !showToolsDetail">
                 <svg :class="{ 'is-expanded': showToolsDetail }" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
                   <polyline points="6 9 12 15 18 9"></polyline>
                 </svg>
@@ -292,6 +292,7 @@
             <textarea 
               v-model="chatInput"
               class="chat-input"
+              :aria-label="$t('step5.chatInputLabel')"
               :placeholder="$t('step5.chatInputPlaceholder')"
               @keydown.enter.exact.prevent="sendMessage"
               :disabled="isSending || (!selectedAgent && chatTarget === 'agent')"
@@ -300,6 +301,7 @@
             ></textarea>
             <button 
               class="send-btn"
+              :aria-label="$t('step5.sendMessageLabel')"
               @click="sendMessage"
               :disabled="!chatInput.trim() || isSending || (!selectedAgent && chatTarget === 'agent')"
             >
@@ -358,6 +360,7 @@
               <textarea 
                 v-model="surveyQuestion"
                 class="survey-input"
+                :aria-label="$t('step5.surveyInputLabel')"
                 :placeholder="$t('step5.surveyInputPlaceholder')"
                 rows="3"
               ></textarea>
@@ -424,7 +427,7 @@ const props = defineProps({
   simulationId: String
 })
 
-const emit = defineEmits(['add-log', 'update-status'])
+const emit = defineEmits(['add-log', 'update-status', 'load-error'])
 
 // State
 const activeTab = ref('chat')
@@ -800,6 +803,7 @@ const loadReportData = async () => {
     }
   } catch (err) {
     addLog(t('log.loadReportFailed', { error: err.message }))
+    emit('load-error', err.message)
   }
 }
 
@@ -825,6 +829,7 @@ const loadAgentLogs = async () => {
     }
   } catch (err) {
     addLog(t('log.loadReportLogFailed', { error: err.message }))
+    emit('load-error', err.message)
   }
 }
 
@@ -839,6 +844,7 @@ const loadProfiles = async () => {
     }
   } catch (err) {
     addLog(t('log.loadProfilesFailed', { error: err.message }))
+    emit('load-error', err.message)
   }
 }
 
@@ -853,8 +859,6 @@ const handleClickOutside = (e) => {
 // Lifecycle
 onMounted(() => {
   addLog(t('log.step5Init'))
-  loadReportData()
-  loadProfiles()
   document.addEventListener('click', handleClickOutside)
 })
 
@@ -2491,11 +2495,77 @@ watch(() => props.simulationId, (newId) => {
   border-top: 1px solid var(--border);
   margin: 24px 0;
 }
+/* Let the action bar wrap instead of clipping its tabs; no effect when they fit */
+.action-bar,
+.action-bar-tabs {
+  flex-wrap: wrap;
+}
+
+/* Tabs move to their own row first, and wrap among themselves only if still too wide */
+.action-bar-tabs {
+  flex: 1 0 auto;
+  max-width: 100%;
+}
+
+/* Phones: the two columns do not fit side by side, so stack them and scroll */
+@media (max-width: 700px) {
+  .main-split-layout {
+    flex-direction: column;
+    overflow-y: auto;
+  }
+
+  .left-panel.report-style {
+    width: 100%;
+    min-width: 0;
+    flex: none;
+    overflow: visible;
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .main-split-layout > .right-panel {
+    flex: none;
+    min-height: 100%;
+  }
+}
 </style>
 
 <style>
 /* English locale: smaller report title */
 html[lang="en"] .report-header-block .main-title {
   font-size: 28px;
+}
+/* Let the action bar wrap instead of clipping its tabs; no effect when they fit */
+.action-bar,
+.action-bar-tabs {
+  flex-wrap: wrap;
+}
+
+/* Tabs move to their own row first, and wrap among themselves only if still too wide */
+.action-bar-tabs {
+  flex: 1 0 auto;
+  max-width: 100%;
+}
+
+/* Phones: the two columns do not fit side by side, so stack them and scroll */
+@media (max-width: 700px) {
+  .main-split-layout {
+    flex-direction: column;
+    overflow-y: auto;
+  }
+
+  .left-panel.report-style {
+    width: 100%;
+    min-width: 0;
+    flex: none;
+    overflow: visible;
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .main-split-layout > .right-panel {
+    flex: none;
+    min-height: 100%;
+  }
 }
 </style>

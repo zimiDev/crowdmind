@@ -1,7 +1,7 @@
 <template>
   <div 
     class="history-database"
-    :class="{ 'no-projects': projects.length === 0 && !loading }"
+    :class="{ 'no-projects': projects.length === 0 && !loading && !loadError }"
     ref="historyContainer"
   >
     <!-- Background decoration: technical grid lines (shown only when there are projects) -->
@@ -17,6 +17,8 @@
       <div class="section-line"></div>
     </div>
 
+    <ErrorBanner v-if="loadError && !loading" :message="$t('history.loadError', { error: loadError })" @retry="loadHistory" />
+
     <!-- Card container (shown only when there are projects) -->
     <div v-if="projects.length > 0" class="cards-container" :class="{ expanded: isExpanded }" :style="containerStyle">
       <div 
@@ -28,6 +30,12 @@
         @mouseenter="hoveringCard = index"
         @mouseleave="hoveringCard = null"
         @click="navigateToProject(project)"
+        role="button"
+        tabindex="0"
+        @focus="hoveringCard = index"
+        @blur="hoveringCard = null"
+        @keydown.enter.prevent="navigateToProject(project)"
+        @keydown.space.prevent="navigateToProject(project)"
       >
         <!-- Card header: simulation_id and feature availability -->
         <div class="card-header">
@@ -109,17 +117,25 @@
     <Teleport to="body">
       <Transition name="modal">
         <div v-if="selectedProject" class="modal-overlay" @click.self="closeModal">
-          <div class="modal-content">
+          <div
+            ref="modalRef"
+            class="modal-content"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="history-modal-title"
+            @keydown.esc="closeModal"
+            @keydown.tab="trapFocus"
+          >
             <!-- Modal header -->
             <div class="modal-header">
               <div class="modal-title-section">
-                <span class="modal-id">{{ formatSimulationId(selectedProject.simulation_id) }}</span>
+                <span id="history-modal-title" class="modal-id">{{ formatSimulationId(selectedProject.simulation_id) }}</span>
                 <span class="modal-progress" :class="getProgressClass(selectedProject)">
                   <span class="status-dot">●</span> {{ formatRounds(selectedProject) }}
                 </span>
                 <span class="modal-create-time">{{ formatDate(selectedProject.created_at) }} {{ formatTime(selectedProject.created_at) }}</span>
               </div>
-              <button class="modal-close" @click="closeModal">×</button>
+              <button ref="closeButton" class="modal-close" :aria-label="$t('common.close')" @click="closeModal">×</button>
             </div>
 
             <!-- Modal body -->
@@ -195,6 +211,7 @@ import { ref, computed, onMounted, onUnmounted, onActivated, watch, nextTick } f
 import { useRouter, useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { getSimulationHistory } from '../api/simulation'
+import ErrorBanner from './ErrorBanner.vue'
 
 const router = useRouter()
 const route = useRoute()
@@ -202,6 +219,7 @@ const { t } = useI18n()
 
 // State
 const projects = ref([])
+const loadError = ref('')
 const loading = ref(true)
 const isExpanded = ref(false)
 const hoveringCard = ref(null)
@@ -400,13 +418,31 @@ const truncateFilename = (filename, maxLength) => {
 }
 
 // Open the project detail modal
+let opener = null
+const modalRef = ref(null)
+const closeButton = ref(null)
+
 const navigateToProject = (simulation) => {
+  opener = document.activeElement
   selectedProject.value = simulation
+  nextTick(() => closeButton.value?.focus())
 }
 
 // Close the modal
 const closeModal = () => {
   selectedProject.value = null
+  opener?.focus?.({ preventScroll: true })
+  opener = null
+}
+
+// Keep Tab inside the open dialog
+const trapFocus = (event) => {
+  const items = [...modalRef.value.querySelectorAll('button:not(:disabled), a[href]')]
+  const edge = event.shiftKey ? items[0] : items[items.length - 1]
+  if (document.activeElement === edge) {
+    event.preventDefault()
+    ;(event.shiftKey ? items[items.length - 1] : items[0]).focus()
+  }
 }
 
 // Navigate to the graph build page (Project)
@@ -446,12 +482,14 @@ const goToReport = () => {
 const loadHistory = async () => {
   try {
     loading.value = true
+    loadError.value = ''
     const response = await getSimulationHistory(20)
     if (response.success) {
       projects.value = response.data || []
     }
   } catch (error) {
     console.error('Failed to load history projects:', error)
+    loadError.value = error.message
     projects.value = []
   } finally {
     loading.value = false

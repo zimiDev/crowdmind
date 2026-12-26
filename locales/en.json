@@ -23,7 +23,10 @@
     "minutes": "minutes",
     "rounds": "rounds",
     "items": "items",
-    "files": "files"
+    "files": "files",
+    "backHome": "Back to home",
+    "showMore": "Show More",
+    "showLess": "Show Less"
   },
   "meta": {
     "title": "SociMorrow - Multi-agent social simulation",
@@ -76,13 +79,35 @@
     "exampleQuestion4": "Predict which arguments will dominate the online debate after this announcement.",
     "unclearWarning": "This doesn't look like a prediction question. Describe who should react to what, e.g. 'Predict how … will react to …'.",
     "editQuestion": "Edit question",
-    "startAnyway": "Start anyway"
+    "startAnyway": "Start anyway",
+    "scrollDown": "Scroll down",
+    "uploadLabel": "Upload documents (PDF, MD or TXT, up to 20 MB each)",
+    "rejectedType": "{name}: unsupported file type (use PDF, MD or TXT)",
+    "rejectedSize": "{name}: larger than 20 MB",
+    "rejectedDuplicate": "{name}: already added",
+    "removeFile": "Remove {name}"
   },
   "main": {
     "layoutGraph": "Graph",
     "layoutSplit": "Split",
     "layoutWorkbench": "Workbench",
-    "stepNames": ["Graph Build", "Env Setup", "Run Simulation", "Report Generation", "Deep Interaction"]
+    "stepNames": [
+      "Graph Build",
+      "Env Setup",
+      "Run Simulation",
+      "Report Generation",
+      "Deep Interaction"
+    ],
+    "statusBuildingGraph": "Building Graph",
+    "statusGeneratingOntology": "Generating Ontology",
+    "statusInitializing": "Initializing",
+    "statusPreparing": "Preparing",
+    "statusLoading": "Loading",
+    "statusGenerating": "Generating",
+    "brandHome": "SociMorrow home",
+    "loadFailed": "Could not load data: {error}",
+    "projectFailed": "Project failed",
+    "noPendingFiles": "The selected files were lost, for example after a page refresh. Go back to the home page and add them again."
   },
   "step1": {
     "ontologyGeneration": "Ontology Generation",
@@ -181,7 +206,8 @@
     "genderOther": "Other",
     "yearsOld": "years old",
     "initializing": "Initializing",
-    "generating": "Generating"
+    "generating": "Generating",
+    "prepareError": "Environment setup failed: {error}"
   },
   "step3": {
     "startGenerateReport": "Generate Report",
@@ -214,7 +240,14 @@
     "startGenerateReportBtn": "Generate Report",
     "generatingReportBtn": "Starting...",
     "restartBtn": "Restart simulation",
-    "restartConfirm": "Restart this simulation? The results of the previous run will be deleted."
+    "restartConfirm": "Restart this simulation? The results of the previous run will be deleted.",
+    "infoPlaza": "Info Plaza",
+    "topicCommunity": "Topic Community",
+    "round": "Round",
+    "time": "TIME",
+    "acts": "ACTS",
+    "availableActions": "Available Actions",
+    "runError": "Simulation status unavailable: {error}"
   },
   "step4": {
     "generatingSection": "Generating {title}...",
@@ -256,7 +289,17 @@
     "panelRelatedEdges": "Related Edges",
     "panelRelatedNodes": "Related Nodes",
     "world1": "World 1",
-    "world2": "World 2"
+    "world2": "World 2",
+    "keyQuotes": "Key Quotes",
+    "interviewSummary": "Interview Summary",
+    "reportFailed": "Report generation failed: {error}",
+    "reportUnavailable": "Could not load the report: {error}",
+    "toolInsight": "Deep Insight",
+    "toolPanorama": "Panorama Search",
+    "toolInterview": "Agent Interview",
+    "toolQuick": "Quick Search",
+    "toolGraphStats": "Graph Stats",
+    "toolEntityQuery": "Entity Query"
   },
   "step5": {
     "interactiveTools": "Interactive Tools",
@@ -291,7 +334,11 @@
     "errorOccurred": "Sorry, an error occurred: {error}",
     "noResponse": "No response",
     "requestFailed": "Request failed",
-    "selectAgentFirst": "Please select a simulated individual first"
+    "selectAgentFirst": "Please select a simulated individual first",
+    "toggleTools": "Show or hide the available tools",
+    "sendMessageLabel": "Send message",
+    "chatInputLabel": "Chat message",
+    "surveyInputLabel": "Survey question"
   },
   "graph": {
     "panelTitle": "Graph Relationship Visualization",
@@ -304,7 +351,13 @@
     "graphDataLoading": "Loading graph data...",
     "waitingOntology": "Waiting for ontology generation...",
     "toggleMaximize": "Maximize/Restore",
-    "closeHint": "Close hint"
+    "closeHint": "Close hint",
+    "refresh": "Refresh",
+    "nameLabel": "Name:",
+    "uuidLabel": "UUID:",
+    "createdLabel": "Created:",
+    "propertiesLabel": "Properties:",
+    "showEdgeLabels": "Show Edge Labels"
   },
   "history": {
     "title": "Simulation History",
@@ -325,7 +378,8 @@
     "notStarted": "Not started",
     "roundsProgress": "{current}/{total} rounds",
     "untitledSimulation": "Untitled simulation",
-    "unknownFile": "Unknown file"
+    "unknownFile": "Unknown file",
+    "loadError": "Could not load past simulations: {error}"
   },
   "api": {
     "projectNotFound": "Project not found: {id}",
@@ -675,5 +729,9 @@
     "llmSelectAgentFailed": "LLM agent selection failed, using default selection: {error}",
     "generateInterviewQuestionsFailed": "Failed to generate interview questions: {error}",
     "generateInterviewSummaryFailed": "Failed to generate interview summary: {error}"
+  },
+  "notFound": {
+    "title": "Page not found",
+    "desc": "This address does not match any page."
   }
 }

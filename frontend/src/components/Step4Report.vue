@@ -1,5 +1,6 @@
 <template>
   <div class="report-panel">
+    <ErrorBanner v-if="reportError" :message="reportError.message" @retry="retryReport" />
     <!-- Main Split Layout -->
     <div class="main-split-layout">
       <!-- LEFT PANEL: Report Style -->
@@ -66,7 +67,7 @@
         </div>
 
         <!-- Waiting State -->
-        <div v-if="!reportOutline" class="waiting-placeholder">
+        <div v-if="!reportOutline && !reportError" class="waiting-placeholder">
           <div class="waiting-animation">
             <div class="waiting-ring"></div>
             <div class="waiting-ring"></div>
@@ -394,7 +395,9 @@ import { escapeHtml, renderMarkdown } from '../utils/markdown'
 import { ref, computed, watch, onMounted, onUnmounted, nextTick, h, reactive } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { getAgentLog, getConsoleLog } from '../api/report'
+import { getAgentLog, getConsoleLog, getReport, generateReport } from '../api/report'
+import { createPollGuard, createPoller } from '../utils/pollGuard'
+import ErrorBanner from './ErrorBanner.vue'
 
 const router = useRouter()
 const { t } = useI18n()
@@ -498,39 +501,40 @@ const isLogCollapsed = (log) => {
 // Tool configurations with display names and colors
 const toolConfig = {
   'insight_forge': {
-    name: 'Deep Insight',
+    nameKey: 'step4.toolInsight',
     color: 'purple',
     icon: 'lightbulb' // Lightbulb icon - represents insight
   },
   'panorama_search': {
-    name: 'Panorama Search',
+    nameKey: 'step4.toolPanorama',
     color: 'blue',
     icon: 'globe' // Globe icon - represents panorama search
   },
   'interview_agents': {
-    name: 'Agent Interview',
+    nameKey: 'step4.toolInterview',
     color: 'green',
     icon: 'users' // Users icon - represents conversation
   },
   'quick_search': {
-    name: 'Quick Search',
+    nameKey: 'step4.toolQuick',
     color: 'orange',
     icon: 'zap' // Lightning icon - represents quick
   },
   'get_graph_statistics': {
-    name: 'Graph Stats',
+    nameKey: 'step4.toolGraphStats',
     color: 'cyan',
     icon: 'chart' // Chart icon - represents statistics
   },
   'get_entities_by_type': {
-    name: 'Entity Query',
+    nameKey: 'step4.toolEntityQuery',
     color: 'pink',
     icon: 'database' // Database icon - represents entities
   }
 }
 
 const getToolDisplayName = (toolName) => {
-  return toolConfig[toolName]?.name || toolName
+  const key = toolConfig[toolName]?.nameKey
+  return key ? t(key) : toolName
 }
 
 const getToolColor = (toolName) => {
@@ -1542,7 +1546,7 @@ const InterviewDisplay = {
                   !isPlaceholder && answerText.length > 400 && h('button', {
                     class: 'expand-answer-btn',
                     onClick: () => toggleAnswer(expandKey)
-                  }, isExpanded ? 'Show Less' : 'Show More')
+                  }, isExpanded ? t('common.showLess') : t('common.showMore'))
                 ])
               ])
             ])
@@ -1551,7 +1555,7 @@ const InterviewDisplay = {
         
         // Key Quotes Section
         props.result.interviews[activeIndex.value]?.quotes?.length > 0 && h('div', { class: 'quotes-section' }, [
-          h('div', { class: 'quotes-header' }, 'Key Quotes'),
+          h('div', { class: 'quotes-header' }, t('step4.keyQuotes')),
           h('div', { class: 'quotes-list' },
             props.result.interviews[activeIndex.value].quotes.slice(0, 3).map((quote, qi) => {
               const cleanedQuote = cleanQuoteText(quote)
@@ -1568,7 +1572,7 @@ const InterviewDisplay = {
 
       // Summary Section (Collapsible)
       props.result.summary && h('div', { class: 'summary-section' }, [
-        h('div', { class: 'summary-header' }, 'Interview Summary'),
+        h('div', { class: 'summary-header' }, t('step4.interviewSummary')),
         h('div', { 
           class: 'summary-content',
           innerHTML: renderMarkdown(props.result.summary.length > 500 ? props.result.summary.substring(0, 500) + '...' : props.result.summary)
@@ -1916,12 +1920,69 @@ const getLogLevelClass = (log) => {
 // Polling
 let agentLogTimer = null
 let consoleLogTimer = null
+let statusTimer = null
+
+// Set when the report failed or cannot be reached
+const reportError = ref(null)
+let logGuard = createPollGuard()
+let statusGuard = createPollGuard(3)
+let notFoundCount = 0
+
+const failReport = (kind, message) => {
+  stopPolling()
+  reportError.value = {
+    kind,
+    message: t(kind === 'failed' ? 'step4.reportFailed' : 'step4.reportUnavailable', { error: message || t('common.unknownError') })
+  }
+  currentSectionIndex.value = null
+  emit('update-status', 'error')
+}
+
+// The agent log alone does not say that a report was marked failed (e.g. after a restart)
+const checkReportStatus = async () => {
+  if (!props.reportId) return
+  try {
+    const res = await getReport(props.reportId)
+    statusGuard.ok()
+    notFoundCount = 0
+    if (res.data?.status === 'failed') failReport('failed', res.data.error)
+  } catch (err) {
+    // A new report can be missing for a moment, so a single 404 is not final
+    if (err.response?.status === 404) {
+      if (++notFoundCount >= 5) failReport('lost', err.message)
+    } else if (statusGuard.failed(err)) {
+      failReport('lost', err.message)
+    }
+    return false
+  }
+}
+
+const retryReport = async () => {
+  const { kind } = reportError.value
+  reportError.value = null
+  emit('update-status', 'processing')
+  if (kind === 'failed' && props.simulationId) {
+    try {
+      const res = await generateReport({ simulation_id: props.simulationId })
+      const reportId = res.data?.report_id
+      if (reportId && reportId !== props.reportId) {
+        router.push({ name: 'Report', params: { reportId } })
+        return
+      }
+    } catch (err) {
+      failReport('failed', err.message)
+      return
+    }
+  }
+  startPolling()
+}
 
 const fetchAgentLog = async () => {
   if (!props.reportId) return
   
   try {
     const res = await getAgentLog(props.reportId, agentLogLine.value)
+    logGuard.ok()
     
     if (res.success && res.data) {
       const newLogs = res.data.logs || []
@@ -1977,6 +2038,8 @@ const fetchAgentLog = async () => {
     }
   } catch (err) {
     console.warn('Failed to fetch agent log:', err)
+    if (logGuard.failed(err)) failReport('lost', err.message)
+    return false
   }
 }
 
@@ -2041,27 +2104,33 @@ const fetchConsoleLog = async () => {
     }
   } catch (err) {
     console.warn('Failed to fetch console log:', err)
+    return false
   }
 }
 
 const startPolling = () => {
   if (agentLogTimer || consoleLogTimer) return
   
-  fetchAgentLog()
-  fetchConsoleLog()
-  
-  agentLogTimer = setInterval(fetchAgentLog, 2000)
-  consoleLogTimer = setInterval(fetchConsoleLog, 1500)
+  logGuard = createPollGuard()
+  statusGuard = createPollGuard(3)
+  notFoundCount = 0
+  agentLogTimer = createPoller(fetchAgentLog, 2000, { immediate: true })
+  consoleLogTimer = createPoller(fetchConsoleLog, 1500, { immediate: true })
+  statusTimer = createPoller(checkReportStatus, 2000, { immediate: true })
 }
 
 const stopPolling = () => {
   if (agentLogTimer) {
-    clearInterval(agentLogTimer)
+    agentLogTimer.stop()
     agentLogTimer = null
   }
   if (consoleLogTimer) {
-    clearInterval(consoleLogTimer)
+    consoleLogTimer.stop()
     consoleLogTimer = null
+  }
+  if (statusTimer) {
+    statusTimer.stop()
+    statusTimer = null
   }
 }
 
@@ -2091,7 +2160,9 @@ watch(() => props.reportId, (newId) => {
     collapsedSections.value = new Set()
     isComplete.value = false
     startTime.value = null
+    reportError.value = null
     
+    stopPolling()
     startPolling()
   }
 }, { immediate: true })
@@ -5042,6 +5113,28 @@ watch(() => props.reportId, (newId) => {
 .log-msg.error { color: #EF5350; }
 .log-msg.warning { color: #FFA726; }
 .log-msg.success { color: #66BB6A; }
+
+/* Phones: the two columns do not fit side by side, so stack them and scroll */
+@media (max-width: 700px) {
+  .main-split-layout {
+    flex-direction: column;
+    overflow-y: auto;
+  }
+
+  .left-panel.report-style {
+    width: 100%;
+    min-width: 0;
+    flex: none;
+    overflow: visible;
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .main-split-layout > .right-panel {
+    flex: none;
+    min-height: 100%;
+  }
+}
 </style>
 
 <style>

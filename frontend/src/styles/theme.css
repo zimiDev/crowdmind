@@ -84,3 +84,70 @@ a {
 ::-webkit-scrollbar-thumb:hover {
   background: var(--border-strong);
 }
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Visible keyboard focus, also where a component sets outline: none */
+:is(#app, body) :focus-visible {
+  outline: 2px solid var(--accent-hover);
+  outline-offset: 2px;
+}
+
+/* Workflow page headers on narrow screens (desktop layout is unchanged) */
+@media (max-width: 1150px) {
+  #app .app-header {
+    height: auto;
+    min-height: 60px;
+    flex-wrap: wrap;
+    row-gap: 8px;
+    padding: 10px 16px;
+  }
+
+  #app .app-header .header-left {
+    flex-shrink: 0;
+  }
+
+  #app .app-header .header-right {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    margin-left: auto;
+    row-gap: 6px;
+  }
+
+  #app .app-header .header-center {
+    position: static;
+    transform: none;
+    order: 3;
+    width: 100%;
+    display: flex;
+    justify-content: center;
+  }
+}
+
+@media (max-width: 500px) {
+  #app .app-header .step-divider {
+    display: none;
+  }
+
+  #app .app-header .header-right {
+    gap: 10px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

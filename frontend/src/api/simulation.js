@@ -29,7 +29,7 @@ export const getPrepareStatus = (data) => {
  * @param {string} simulationId
  */
 export const getSimulation = (simulationId) => {
-  return service.get(`/api/simulation/${simulationId}`)
+  return service.get(`/api/simulation/${encodeURIComponent(simulationId)}`)
 }
 
 /**
@@ -39,7 +39,7 @@ export const getSimulation = (simulationId) => {
  */
 export const getSimulationProfiles = (simulationId, platform) => {
   const params = platform ? { platform } : {}
-  return service.get(`/api/simulation/${simulationId}/profiles`, { params })
+  return service.get(`/api/simulation/${encodeURIComponent(simulationId)}/profiles`, { params })
 }
 
 /**
@@ -49,7 +49,7 @@ export const getSimulationProfiles = (simulationId, platform) => {
  */
 export const getSimulationProfilesRealtime = (simulationId, platform) => {
   const params = platform ? { platform } : {}
-  return service.get(`/api/simulation/${simulationId}/profiles/realtime`, { params })
+  return service.get(`/api/simulation/${encodeURIComponent(simulationId)}/profiles/realtime`, { params })
 }
 
 /**
@@ -57,7 +57,7 @@ export const getSimulationProfilesRealtime = (simulationId, platform) => {
  * @param {string} simulationId
  */
 export const getSimulationConfig = (simulationId) => {
-  return service.get(`/api/simulation/${simulationId}/config`)
+  return service.get(`/api/simulation/${encodeURIComponent(simulationId)}/config`)
 }
 
 /**
@@ -66,7 +66,7 @@ export const getSimulationConfig = (simulationId) => {
  * @returns {Promise} Config information, including metadata and config content
  */
 export const getSimulationConfigRealtime = (simulationId) => {
-  return service.get(`/api/simulation/${simulationId}/config/realtime`)
+  return service.get(`/api/simulation/${encodeURIComponent(simulationId)}/config/realtime`)
 }
 
 /**
@@ -99,7 +99,7 @@ export const stopSimulation = (data) => {
  * @param {string} simulationId
  */
 export const getRunStatus = (simulationId) => {
-  return service.get(`/api/simulation/${simulationId}/run-status`)
+  return service.get(`/api/simulation/${encodeURIComponent(simulationId)}/run-status`)
 }
 
 /**
@@ -107,7 +107,7 @@ export const getRunStatus = (simulationId) => {
  * @param {string} simulationId
  */
 export const getRunStatusDetail = (simulationId) => {
-  return service.get(`/api/simulation/${simulationId}/run-status/detail`)
+  return service.get(`/api/simulation/${encodeURIComponent(simulationId)}/run-status/detail`)
 }
 
 /**
@@ -120,7 +120,7 @@ export const getRunStatusDetail = (simulationId) => {
 export const getSimulationPosts = (simulationId, platform, limit = 50, offset = 0) => {
   const params = { limit, offset }
   if (platform) params.platform = platform
-  return service.get(`/api/simulation/${simulationId}/posts`, { params })
+  return service.get(`/api/simulation/${encodeURIComponent(simulationId)}/posts`, { params })
 }
 
 /**
@@ -134,7 +134,7 @@ export const getSimulationTimeline = (simulationId, startRound = 0, endRound = n
   if (endRound !== null) {
     params.end_round = endRound
   }
-  return service.get(`/api/simulation/${simulationId}/timeline`, { params })
+  return service.get(`/api/simulation/${encodeURIComponent(simulationId)}/timeline`, { params })
 }
 
 /**
@@ -142,7 +142,7 @@ export const getSimulationTimeline = (simulationId, startRound = 0, endRound = n
  * @param {string} simulationId
  */
 export const getAgentStats = (simulationId) => {
-  return service.get(`/api/simulation/${simulationId}/agent-stats`)
+  return service.get(`/api/simulation/${encodeURIComponent(simulationId)}/agent-stats`)
 }
 
 /**
@@ -151,7 +151,7 @@ export const getAgentStats = (simulationId) => {
  * @param {Object} params - { limit, offset, platform, agent_id, round_num }
  */
 export const getSimulationActions = (simulationId, params = {}) => {
-  return service.get(`/api/simulation/${simulationId}/actions`, { params })
+  return service.get(`/api/simulation/${encodeURIComponent(simulationId)}/actions`, { params })
 }
 
 /**

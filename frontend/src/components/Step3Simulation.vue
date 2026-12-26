@@ -1,5 +1,6 @@
 <template>
   <div class="simulation-panel">
+    <ErrorBanner v-if="startError" :message="$t('step3.runError', { error: startError })" @retry="retryRun" />
     <!-- Top Control Bar -->
     <div class="control-bar">
       <div class="status-group">
@@ -9,7 +10,7 @@
             <svg class="platform-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
               <circle cx="12" cy="12" r="10"></circle><line x1="2" y1="12" x2="22" y2="12"></line><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path>
             </svg>
-            <span class="platform-name">Info Plaza</span>
+            <span class="platform-name">{{ $t('step3.infoPlaza') }}</span>
             <span v-if="runStatus.twitter_completed" class="status-badge">
               <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="3">
                 <polyline points="20 6 9 17 4 12"></polyline>
@@ -18,21 +19,21 @@
           </div>
           <div class="platform-stats">
             <span class="stat">
-              <span class="stat-label">Round</span>
+              <span class="stat-label">{{ $t('step3.round') }}</span>
               <span class="stat-value mono">{{ runStatus.twitter_current_round || 0 }}<span class="stat-total">/{{ runStatus.total_rounds || maxRounds || '-' }}</span></span>
             </span>
             <span class="stat">
-              <span class="stat-label">TIME</span>
+              <span class="stat-label">{{ $t('step3.time') }}</span>
               <span class="stat-value mono">{{ twitterElapsedTime }}</span>
             </span>
             <span class="stat">
-              <span class="stat-label">ACTS</span>
+              <span class="stat-label">{{ $t('step3.acts') }}</span>
               <span class="stat-value mono">{{ runStatus.twitter_actions_count || 0 }}</span>
             </span>
           </div>
           <!-- Available actions tooltip -->
           <div class="actions-tooltip">
-            <div class="tooltip-title">Available Actions</div>
+            <div class="tooltip-title">{{ $t('step3.availableActions') }}</div>
             <div class="tooltip-actions">
               <span class="tooltip-action">POST</span>
               <span class="tooltip-action">LIKE</span>
@@ -50,7 +51,7 @@
             <svg class="platform-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
               <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"></path>
             </svg>
-            <span class="platform-name">Topic Community</span>
+            <span class="platform-name">{{ $t('step3.topicCommunity') }}</span>
             <span v-if="runStatus.reddit_completed" class="status-badge">
               <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="3">
                 <polyline points="20 6 9 17 4 12"></polyline>
@@ -59,21 +60,21 @@
           </div>
           <div class="platform-stats">
             <span class="stat">
-              <span class="stat-label">Round</span>
+              <span class="stat-label">{{ $t('step3.round') }}</span>
               <span class="stat-value mono">{{ runStatus.reddit_current_round || 0 }}<span class="stat-total">/{{ runStatus.total_rounds || maxRounds || '-' }}</span></span>
             </span>
             <span class="stat">
-              <span class="stat-label">TIME</span>
+              <span class="stat-label">{{ $t('step3.time') }}</span>
               <span class="stat-value mono">{{ redditElapsedTime }}</span>
             </span>
             <span class="stat">
-              <span class="stat-label">ACTS</span>
+              <span class="stat-label">{{ $t('step3.acts') }}</span>
               <span class="stat-value mono">{{ runStatus.reddit_actions_count || 0 }}</span>
             </span>
           </div>
           <!-- Available actions tooltip -->
           <div class="actions-tooltip">
-            <div class="tooltip-title">Available Actions</div>
+            <div class="tooltip-title">{{ $t('step3.availableActions') }}</div>
             <div class="tooltip-actions">
               <span class="tooltip-action">POST</span>
               <span class="tooltip-action">COMMENT</span>
@@ -304,7 +305,8 @@ import {
   getRunStatusDetail
 } from '../api/simulation'
 import { generateReport } from '../api/report'
-import { createPollGuard } from '../utils/pollGuard'
+import { createPollGuard, createPoller } from '../utils/pollGuard'
+import ErrorBanner from './ErrorBanner.vue'
 import { resumeAction } from '../utils/runState'
 
 const { t } = useI18n()
@@ -487,6 +489,13 @@ const resumeOrStart = async () => {
   }
 }
 
+const retryRun = () => {
+  stopPolling()
+  startError.value = null
+  emit('update-status', 'processing')
+  resumeOrStart()
+}
+
 // Stop simulation
 const handleStopSimulation = async () => {
   if (!props.simulationId) return
@@ -520,20 +529,20 @@ let statusGuard = createPollGuard()
 
 const startStatusPolling = () => {
   statusGuard = createPollGuard()
-  statusTimer = setInterval(fetchRunStatus, 2000)
+  statusTimer = createPoller(fetchRunStatus, 2000)
 }
 
 const startDetailPolling = () => {
-  detailTimer = setInterval(fetchRunStatusDetail, 3000)
+  detailTimer = createPoller(fetchRunStatusDetail, 3000)
 }
 
 const stopPolling = () => {
   if (statusTimer) {
-    clearInterval(statusTimer)
+    statusTimer.stop()
     statusTimer = null
   }
   if (detailTimer) {
-    clearInterval(detailTimer)
+    detailTimer.stop()
     detailTimer = null
   }
 }
@@ -591,6 +600,7 @@ const fetchRunStatus = async () => {
       addLog(t('log.pollingLost', { error: err.message }))
       emit('update-status', 'error')
     }
+    return false
   }
 }
 
@@ -625,6 +635,7 @@ const fetchRunStatusDetail = async () => {
     }
   } catch (err) {
     console.warn('Failed to get detailed status:', err)
+    return false
   }
 }
 

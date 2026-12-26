@@ -1,5 +1,6 @@
 <template>
   <div class="env-setup-panel">
+    <ErrorBanner v-if="prepareError" :message="$t('step2.prepareError', { error: prepareError })" @retry="retryPrepare" />
     <div class="scroll-container">
       <!-- Step 01: Simulation instance -->
       <div class="step-card" :class="{ 'active': phase === 0, 'completed': phase > 0 }">
@@ -10,6 +11,7 @@
           </div>
           <div class="step-status">
             <span v-if="phase > 0" class="badge success">{{ $t('common.completed') }}</span>
+            <span v-else-if="prepareError" class="badge pending">{{ $t('common.failed') }}</span>
             <span v-else class="badge processing">{{ $t('step2.initializing') }}</span>
           </div>
         </div>
@@ -641,7 +643,8 @@ import {
   getSimulationConfig,
   getSimulationConfigRealtime
 } from '../api/simulation'
-import { createPollGuard } from '../utils/pollGuard'
+import { createPollGuard, createPoller } from '../utils/pollGuard'
+import ErrorBanner from './ErrorBanner.vue'
 
 const { t } = useI18n()
 
@@ -656,6 +659,7 @@ const emit = defineEmits(['go-back', 'next-step', 'add-log', 'update-status'])
 
 // State
 const phase = ref(0) // 0: initializing, 1: generating personas, 2: generating config, 3: complete
+const prepareError = ref('')
 const taskId = ref(null)
 const prepareProgress = ref(0)
 const currentStage = ref('')
@@ -745,7 +749,8 @@ const handlePrepareFailure = (message) => {
   stopPolling()
   stopProfilesPolling()
   stopConfigPolling()
-  addLog(t('log.prepareFailedWithError', { error: message || t('common.unknownError') }))
+  prepareError.value = message || t('common.unknownError')
+  addLog(t('log.prepareFailedWithError', { error: prepareError.value }))
   emit('update-status', 'error')
 }
 
@@ -785,9 +790,6 @@ const startPrepareSimulation = async () => {
     return
   }
   
-  // Mark step one complete and start step two
-  phase.value = 1
-  addLog(t('log.simInstanceCreated', { id: props.simulationId }))
   addLog(t('log.preparingSimEnv'))
   emit('update-status', 'processing')
   
@@ -799,6 +801,9 @@ const startPrepareSimulation = async () => {
     })
     
     if (res.success && res.data) {
+      // The backend knows the instance: mark step one complete
+      phase.value = 1
+      addLog(t('log.simInstanceCreated', { id: props.simulationId }))
       if (res.data.already_prepared) {
         addLog(t('log.detectedExistingPrep'))
         await loadPreparedData()
@@ -824,21 +829,31 @@ const startPrepareSimulation = async () => {
       // Start fetching Profiles in real time
       startProfilesPolling()
     } else {
-      addLog(t('log.prepareFailed', { error: res.error || t('common.unknownError') }))
-      emit('update-status', 'error')
+      handlePrepareFailure(res.error)
     }
   } catch (err) {
     const runningTask = err.response?.status === 409 && err.response.data?.task_id
     if (runningTask) {
       // Preparation is already running (e.g. page refresh): follow it
+      phase.value = 1
       taskId.value = runningTask
       startPolling()
       startProfilesPolling()
       return
     }
-    addLog(t('log.prepareException', { error: err.message }))
-    emit('update-status', 'error')
+    handlePrepareFailure(err.message)
   }
+}
+
+const retryPrepare = () => {
+  stopPolling()
+  stopProfilesPolling()
+  stopConfigPolling()
+  prepareError.value = ''
+  phase.value = 0
+  currentStage.value = ''
+  taskId.value = null
+  startPrepareSimulation()
 }
 
 let prepareGuard = createPollGuard()
@@ -846,23 +861,23 @@ let configGuard = createPollGuard()
 
 const startPolling = () => {
   prepareGuard = createPollGuard()
-  pollTimer = setInterval(pollPrepareStatus, 2000)
+  pollTimer = createPoller(pollPrepareStatus, 2000)
 }
 
 const stopPolling = () => {
   if (pollTimer) {
-    clearInterval(pollTimer)
+    pollTimer.stop()
     pollTimer = null
   }
 }
 
 const startProfilesPolling = () => {
-  profilesTimer = setInterval(fetchProfilesRealtime, 3000)
+  profilesTimer = createPoller(fetchProfilesRealtime, 3000)
 }
 
 const stopProfilesPolling = () => {
   if (profilesTimer) {
-    clearInterval(profilesTimer)
+    profilesTimer.stop()
     profilesTimer = null
   }
 }
@@ -926,6 +941,7 @@ const pollPrepareStatus = async () => {
   } catch (err) {
     console.warn('Failed to poll status:', err)
     if (prepareGuard.failed(err)) handlePrepareFailure(err.message)
+    return false
   }
 }
 
@@ -970,18 +986,19 @@ const fetchProfilesRealtime = async () => {
     }
   } catch (err) {
     console.warn('Failed to get Profiles:', err)
+    return false
   }
 }
 
 // Config polling
 const startConfigPolling = () => {
   configGuard = createPollGuard()
-  configTimer = setInterval(fetchConfigRealtime, 2000)
+  configTimer = createPoller(fetchConfigRealtime, 2000)
 }
 
 const stopConfigPolling = () => {
   if (configTimer) {
-    clearInterval(configTimer)
+    configTimer.stop()
     configTimer = null
   }
 }
@@ -1046,6 +1063,7 @@ const fetchConfigRealtime = async () => {
   } catch (err) {
     console.warn('Failed to get Config:', err)
     if (configGuard.failed(err)) handlePrepareFailure(err.message)
+    return false
   }
 }
 
