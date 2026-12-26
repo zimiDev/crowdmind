@@ -22,6 +22,7 @@ Work towards v0.2.0. Not released yet; remote CI has not run (GitHub Actions una
 - CI: Python/Node matrix, dependency audits, Docker build smoke test, E2E job, CodeQL, Dependabot.
 
 ### Changed
+- New SociMorrow logo (orbit "S" mark) everywhere: favicon, app header, README logos, social preview, screenshots and the sandbox demo header. The previous mark is no longer used.
 - Docker installs from `uv.lock`, has a HEALTHCHECK and is amd64-only for now; `requirements*.txt` removed.
 - The Flask reloader is opt-in (`FLASK_USE_RELOADER=true`).
 - Generated reports end with a Limitations section.
