@@ -27,6 +27,7 @@ from ..services.simulation_manager import SimulationManager
 from ..services.simulation_runner import SimulationRunner, RunnerStatus
 from ..services.zep_graph_memory_updater import ZepGraphMemoryManager
 from ..utils.llm_client import LLMResponseError
+from ..services.analytics.usage import track
 
 # Get the logger
 logger = get_logger('socimorrow.api')
@@ -403,11 +404,12 @@ def generate_ontology():
         # Generate the ontology
         logger.info("Calling the LLM to generate the ontology definition...")
         generator = OntologyGenerator()
-        ontology = generator.generate(
-            document_texts=document_texts,
-            simulation_requirement=simulation_requirement,
-            additional_context=additional_context if additional_context else None
-        )
+        with track("ontology", project_id=project.project_id):
+            ontology = generator.generate(
+                document_texts=document_texts,
+                simulation_requirement=simulation_requirement,
+                additional_context=additional_context if additional_context else None
+            )
         
         # Save the ontology to the project
         entity_count = len(ontology.get("entity_types", []))
@@ -862,7 +864,11 @@ def _build_graph_impl():
                     )
         
         # Start the background thread
-        thread = threading.Thread(target=build_task, daemon=True)
+        def tracked_build_task():
+            with track("graph_build", project_id=project_id):
+                build_task()
+
+        thread = threading.Thread(target=tracked_build_task, daemon=True)
         thread.start()
         
         return jsonify({

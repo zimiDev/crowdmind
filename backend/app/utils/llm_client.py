@@ -11,6 +11,7 @@ from openai import OpenAI
 
 from ..config import Config
 from .openai_chat_compat import create_chat_completion, extract_chat_completion_text
+from .usage import instrument_openai_client
 
 
 logger = logging.getLogger(__name__)
@@ -89,14 +90,14 @@ def _contains_additional_json_container(content: str) -> bool:
 
 
 def create_openai_client(api_key: str, base_url: str, max_retries: Optional[int] = None) -> OpenAI:
-    """The single place LLM SDK clients are built (timeout and retry policy)."""
+    """The single place LLM SDK clients are built (timeout, retry, usage tracking)."""
 
-    return OpenAI(
+    return instrument_openai_client(OpenAI(
         api_key=api_key,
         base_url=base_url,
         timeout=Config.LLM_TIMEOUT_SECONDS,
         max_retries=Config.LLM_MAX_RETRIES if max_retries is None else max_retries,
-    )
+    ))
 
 
 class LLMClient:

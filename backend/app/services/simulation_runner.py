@@ -515,7 +515,8 @@ class SimulationRunner:
         platform: str = "parallel",  # twitter / reddit / parallel
         max_rounds: int = None,  # Maximum number of simulation rounds (optional, to cap overly long simulations)
         enable_graph_memory_update: bool = False,  # Whether to push activity updates to the Zep graph
-        graph_id: str = None  # Zep graph ID (required when graph updates are enabled)
+        graph_id: str = None,  # Zep graph ID (required when graph updates are enabled)
+        seed: int = None,  # Seeds the runner's own sampling; LLM output stays nondeterministic
     ) -> SimulationRunState:
         """
         Start a simulation
@@ -540,6 +541,12 @@ class SimulationRunner:
         with open(config_path, 'r', encoding='utf-8') as f:
             config = json.load(f)
         
+        # A forked variant carries its own round limit and seed
+        if max_rounds is None:
+            max_rounds = config.get("max_rounds")
+        if seed is None:
+            seed = config.get("seed")
+
         # Initialize run state
         time_config = config.get("time_config", {})
         total_hours = time_config.get("total_simulation_hours", 72)
@@ -668,6 +675,16 @@ class SimulationRunner:
             # If a max round count was given, add it to the command line arguments
             if max_rounds is not None and max_rounds > 0:
                 cmd.extend(["--max-rounds", str(max_rounds)])
+            if seed is not None:
+                cmd.extend(["--seed", str(seed)])
+            
+            # Recorded for the reproducibility manifest
+            write_json_atomic(os.path.join(sim_dir, "run_options.json"), {
+                "platform": platform,
+                "max_rounds": max_rounds,
+                "seed": seed,
+                "graph_memory_update": bool(enable_graph_memory_update),
+            })
             
             # A stop requested while the updater was being created wins
             if cls._start_cancelled(state):
@@ -1715,6 +1732,7 @@ class SimulationRunner:
             "twitter_simulation.db",  # Twitter platform database
             "reddit_simulation.db",   # Reddit platform database
             "env_status.json",        # Environment status file
+            "run_options.json",
         ]
         
         # Directories to clean (containing action logs)

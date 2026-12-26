@@ -16,4 +16,5 @@ for _blueprint in (graph_bp, simulation_bp, report_bp):
 from . import graph  # noqa: E402, F401
 from . import simulation  # noqa: E402, F401
 from . import report  # noqa: E402, F401
+from . import analytics  # noqa: E402, F401
 

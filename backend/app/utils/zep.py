@@ -13,6 +13,7 @@ from zep_cloud.core.api_error import ApiError as ZepApiError
 
 from ..config import Config
 from .logger import get_logger
+from .usage import instrument_httpx_client
 
 logger = get_logger("socimorrow.zep")
 
@@ -55,11 +56,17 @@ def normalize_zep_search_limit(limit: Any) -> int:
 
 @lru_cache(maxsize=4)
 def _cached_zep_client(api_key: str, timeout: float) -> Zep:
-    return Zep(
+    client = Zep(
         api_key=api_key,
         base_url=ZEP_CLOUD_BASE_URL,
         timeout=timeout,
     )
+    try:
+        # Usage tracking only: zep-cloud keeps its httpx client here.
+        instrument_httpx_client(client._client_wrapper.httpx_client.httpx_client)
+    except AttributeError:
+        logger.debug("Zep call tracking unavailable for this SDK version")
+    return client
 
 
 def get_zep_client(api_key: str | None = None, timeout: float | None = None) -> Zep:

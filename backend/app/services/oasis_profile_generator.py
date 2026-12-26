@@ -9,6 +9,7 @@ Improvements:
 """
 
 import io
+import contextvars
 import json
 import random
 import time
@@ -412,8 +413,8 @@ class OasisProfileGenerator:
         try:
             # Run the edges and nodes searches in parallel
             with concurrent.futures.ThreadPoolExecutor(max_workers=2) as executor:
-                edge_future = executor.submit(search_edges)
-                node_future = executor.submit(search_nodes)
+                edge_future = executor.submit(contextvars.copy_context().run, search_edges)
+                node_future = executor.submit(contextvars.copy_context().run, search_nodes)
                 
                 # Get the results
                 # Each request already has the configured HTTP timeout and
@@ -1010,7 +1011,9 @@ Important:
         with concurrent.futures.ThreadPoolExecutor(max_workers=parallel_count) as executor:
             # Submit all tasks
             future_to_entity = {
-                executor.submit(generate_single_profile, idx, entity): (idx, entity)
+                executor.submit(
+                    contextvars.copy_context().run, generate_single_profile, idx, entity
+                ): (idx, entity)
                 for idx, entity in enumerate(entities)
             }
             

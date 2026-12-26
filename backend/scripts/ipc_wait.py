@@ -8,18 +8,18 @@ import time
 DEFAULT_IDLE_MINUTES = 30.0
 
 
-def _load_atomic_write():
+def load_util(name):
     # By path: importing the ``app`` package would load the whole backend.
     path = os.path.join(
-        os.path.dirname(os.path.abspath(__file__)), "..", "app", "utils", "atomic_write.py"
+        os.path.dirname(os.path.abspath(__file__)), "..", "app", "utils", f"{name}.py"
     )
-    spec = importlib.util.spec_from_file_location("socimorrow_atomic_write", path)
+    spec = importlib.util.spec_from_file_location(f"socimorrow_{name}", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
 
 
-write_json_atomic = _load_atomic_write().write_json_atomic
+write_json_atomic = load_util("atomic_write").write_json_atomic
 
 
 def idle_timeout_seconds() -> float:

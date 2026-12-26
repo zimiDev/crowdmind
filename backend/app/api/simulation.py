@@ -12,6 +12,7 @@ from . import simulation_bp
 from ..config import Config
 from ..services.zep_entity_reader import ZepEntityReader
 from ..services.oasis_profile_generator import OasisProfileGenerator
+from ..services.analytics.fork import saved_platform, valid_seed
 from ..services.simulation_manager import SimulationManager, SimulationStatus
 from ..services.simulation_runner import (
     SimulationRunner,
@@ -1559,7 +1560,7 @@ def start_simulation():
                 "error": t('api.requireSimulationId')
             }), 400
 
-        platform = data.get('platform', 'parallel')
+        platform = data.get('platform')
         max_rounds = data.get('max_rounds')  # Optional: max simulation rounds
         enable_graph_memory_update = data.get('enable_graph_memory_update', False)  # Optional: whether to enable graph memory update
         force = data.get('force', False)  # Optional: force a restart
@@ -1572,6 +1573,13 @@ def start_simulation():
             return jsonify({
                 "success": False,
                 "error": "force must be a JSON boolean",
+            }), 400
+
+        seed = data.get('seed')
+        if seed is not None and not valid_seed(seed):
+            return jsonify({
+                "success": False,
+                "error": "seed must be an integer from 0 to 4294967295",
             }), 400
 
         # Validate the max_rounds parameter
@@ -1588,6 +1596,10 @@ def start_simulation():
                     "success": False,
                     "error": t('api.maxRoundsInvalid')
                 }), 400
+
+        if platform is None:
+            # A forked variant remembers the platform it was made for
+            platform = saved_platform(simulation_id) or 'parallel'
 
         if platform not in ['twitter', 'reddit', 'parallel']:
             return jsonify({
@@ -1775,7 +1787,8 @@ def start_simulation():
                 platform=platform,
                 max_rounds=max_rounds,
                 enable_graph_memory_update=enable_graph_memory_update,
-                graph_id=graph_id
+                graph_id=graph_id,
+                **({} if seed is None else {"seed": seed}),
             )
         
         response_data = run_state.to_dict()

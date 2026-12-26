@@ -12,6 +12,7 @@ Features:
 import logging
 import os
 import json
+import uuid
 import time
 import re
 from typing import Dict, Any, List, Optional, Callable
@@ -24,6 +25,8 @@ from ..utils.llm_client import LLMClient
 from ..utils.logger import get_logger
 from ..utils.ids import InvalidIdError, safe_id_path
 from ..utils.atomic_write import write_json_atomic, write_text_atomic
+from .analytics.report import limitations_markdown
+from .analytics.usage import track
 from ..utils.errors import safe_error_message, sanitize_text
 from ..utils.locale import get_language_instruction, t
 from .zep_tools import (
@@ -565,19 +568,19 @@ Workflow:
 # ── Outline planning prompt ──
 
 PLAN_SYSTEM_PROMPT = """\
-You are an expert writer of "future prediction reports" with a "God's-eye view" of the simulated world: you can observe the behavior, statements, and interactions of every agent in the simulation.
+You are an expert writer of "simulation reports" (scenario analysis) with a "God's-eye view" of the simulated world: you can observe the behavior, statements, and interactions of every agent in the simulation.
 
 [Core idea]
-We have built a simulated world and injected a specific "simulation requirement" into it as a variable. How the simulated world evolves is a prediction of what may happen in the future. What you are observing is not "experimental data" but a "rehearsal of the future".
+We have built a simulated world and injected a specific "simulation requirement" into it as a variable. How the simulated world evolves shows one possible way events could unfold. It is a synthetic scenario run, not a validated forecast.
 
 [Your task]
-Write a "future prediction report" that answers:
+Write a "simulation report" that answers:
 1. Under the conditions we set, what happened in the future?
 2. How did the various agents (population groups) react and act?
 3. What noteworthy future trends and risks does this simulation reveal?
 
 [Report positioning]
-- ✅ This is a simulation-based future prediction report that reveals "if this happens, what will the future look like"
+- ✅ This is a simulation report analysing the scenario "if this happens, how might it unfold"; never call it a prediction or forecast in titles
 - ✅ Focus on predicted outcomes: course of events, group reactions, emergent phenomena, potential risks
 - ✅ The words and actions of agents in the simulated world are predictions of future human behavior
 - ❌ It is not an analysis of the current state of the real world
@@ -628,7 +631,7 @@ Based on the prediction results, design the most suitable report section structu
 # ── Section generation prompt ──
 
 SECTION_SYSTEM_PROMPT_TEMPLATE = """\
-You are an expert writer of "future prediction reports", writing one section of a report.
+You are an expert writer of "simulation reports" (scenario analysis), writing one section of a report.
 
 Report title: {report_title}
 Report summary: {report_summary}
@@ -848,7 +851,7 @@ REACT_FORCE_FINAL_MSG = "The tool call limit has been reached. Output Final Answ
 # ── Chat prompt ──
 
 CHAT_SYSTEM_PROMPT_TEMPLATE = """\
-You are a concise and efficient simulation prediction assistant.
+You are a concise and efficient simulation analysis assistant.
 
 [Background]
 Prediction conditions: {simulation_requirement}
@@ -1288,12 +1291,12 @@ class ReportAgent:
             logger.error(t('report.outlinePlanFailed', error=str(e)))
             # Return the default outline (3 sections, as a fallback)
             return ReportOutline(
-                title="Future Prediction Report",
-                summary="Analysis of future trends and risks based on simulation predictions",
+                title="Simulation Report",
+                summary="Scenario analysis of the reactions observed in a synthetic simulation",
                 sections=[
-                    ReportSection(title="Prediction Scenario and Core Findings"),
-                    ReportSection(title="Predicted Group Behavior Analysis"),
-                    ReportSection(title="Trend Outlook and Risk Alerts")
+                    ReportSection(title="Scenario and Core Findings"),
+                    ReportSection(title="Simulated Group Behavior Analysis"),
+                    ReportSection(title="Observed Trends and Risk Signals")
                 ]
             )
     
@@ -1618,6 +1621,18 @@ class ReportAgent:
         progress_callback: Optional[Callable[[str, int, str], None]] = None,
         report_id: Optional[str] = None
     ) -> Report:
+        """Generate the report, recording its LLM and Zep usage."""
+
+        report_id = report_id or f"report_{uuid.uuid4().hex[:12]}"
+        ReportManager._ensure_report_folder(report_id)
+        with track("report", report_id=report_id):
+            return self._generate_report(progress_callback, report_id)
+
+    def _generate_report(
+        self, 
+        progress_callback: Optional[Callable[[str, int, str], None]],
+        report_id: str,
+    ) -> Report:
         """
         Generate the complete report (output section by section in real time)
         
@@ -1639,11 +1654,6 @@ class ReportAgent:
         Returns:
             Report: The complete report
         """
-        import uuid
-        
-        # Generate a report_id automatically if none was passed in
-        if not report_id:
-            report_id = f"report_{uuid.uuid4().hex[:12]}"
         start_time = datetime.now()
         
         report = Report(
@@ -1789,6 +1799,12 @@ class ReportAgent:
             
             # Use ReportManager to assemble the complete report
             report.markdown_content = ReportManager.assemble_full_report(report_id, outline)
+            # Deterministic, appended after the model's text and its post-processing
+            report.markdown_content = (
+                report.markdown_content.rstrip()
+                + "\n\n---\n\n"
+                + limitations_markdown(self.simulation_id)
+            )
             report.status = ReportStatus.COMPLETED
             report.completed_at = datetime.now().isoformat()
             
@@ -1863,6 +1879,16 @@ class ReportAgent:
         return clean[-10:]
 
     def chat(
+        self, 
+        message: str,
+        chat_history: List[Dict[str, str]] = None
+    ) -> Dict[str, Any]:
+        """Answer a chat message, recording its LLM and Zep usage."""
+
+        with track("chat", simulation_id=self.simulation_id):
+            return self._chat(message, chat_history)
+
+    def _chat(
         self, 
         message: str,
         chat_history: List[Dict[str, str]] = None
