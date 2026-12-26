@@ -4,6 +4,8 @@ import os
 import secrets
 from dotenv import load_dotenv
 
+from .runtime import env_flag
+
 # Load the .env file from the project root
 # Path: SociMorrow/.env (relative to backend/app/config.py)
 project_root_env = os.path.join(os.path.dirname(__file__), '../../.env')
@@ -20,7 +22,7 @@ class Config:
     
     # Flask settings
     SECRET_KEY = os.environ.get('SECRET_KEY', secrets.token_hex(32))
-    DEBUG = os.environ.get('FLASK_DEBUG', 'False').lower() == 'true'
+    DEBUG = env_flag('FLASK_DEBUG')
     
     # Optional single-operator HTTP Basic authentication. Never expose an unauthenticated instance.
     ACCESS_USERNAME = os.environ.get('SOCIMORROW_USERNAME', '')
@@ -41,6 +43,8 @@ class Config:
     
     LLM_TIMEOUT_SECONDS = float(os.environ.get('LLM_TIMEOUT_SECONDS', '120'))
     LLM_MAX_RETRIES = int(os.environ.get('LLM_MAX_RETRIES', '2'))
+    # Output cap for persona and simulation-config generation calls
+    LLM_MAX_OUTPUT_TOKENS = int(os.environ.get('LLM_MAX_OUTPUT_TOKENS', '8192'))
 
     # Extra Host header values to accept (comma-separated). localhost, 127.0.0.1,
     # [::1] and the hosts of SOCIMORROW_ALLOWED_ORIGINS are always accepted.

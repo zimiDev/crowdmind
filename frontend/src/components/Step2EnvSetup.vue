@@ -641,6 +641,7 @@ import {
   getSimulationConfig,
   getSimulationConfigRealtime
 } from '../api/simulation'
+import { createPollGuard } from '../utils/pollGuard'
 
 const { t } = useI18n()
 
@@ -827,12 +828,24 @@ const startPrepareSimulation = async () => {
       emit('update-status', 'error')
     }
   } catch (err) {
+    const runningTask = err.response?.status === 409 && err.response.data?.task_id
+    if (runningTask) {
+      // Preparation is already running (e.g. page refresh): follow it
+      taskId.value = runningTask
+      startPolling()
+      startProfilesPolling()
+      return
+    }
     addLog(t('log.prepareException', { error: err.message }))
     emit('update-status', 'error')
   }
 }
 
+let prepareGuard = createPollGuard()
+let configGuard = createPollGuard()
+
 const startPolling = () => {
+  prepareGuard = createPollGuard()
   pollTimer = setInterval(pollPrepareStatus, 2000)
 }
 
@@ -863,6 +876,7 @@ const pollPrepareStatus = async () => {
       simulation_id: props.simulationId
     })
     
+    prepareGuard.ok()
     if (res.success && res.data) {
       const data = res.data
       
@@ -911,6 +925,7 @@ const pollPrepareStatus = async () => {
     }
   } catch (err) {
     console.warn('Failed to poll status:', err)
+    if (prepareGuard.failed(err)) handlePrepareFailure(err.message)
   }
 }
 
@@ -960,6 +975,7 @@ const fetchProfilesRealtime = async () => {
 
 // Config polling
 const startConfigPolling = () => {
+  configGuard = createPollGuard()
   configTimer = setInterval(fetchConfigRealtime, 2000)
 }
 
@@ -976,6 +992,7 @@ const fetchConfigRealtime = async () => {
   try {
     const res = await getSimulationConfigRealtime(props.simulationId)
     
+    configGuard.ok()
     if (res.success && res.data) {
       const data = res.data
 
@@ -1028,6 +1045,7 @@ const fetchConfigRealtime = async () => {
     }
   } catch (err) {
     console.warn('Failed to get Config:', err)
+    if (configGuard.failed(err)) handlePrepareFailure(err.message)
   }
 }
 

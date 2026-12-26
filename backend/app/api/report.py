@@ -28,6 +28,19 @@ from ..utils.zep_lifecycle import (
 logger = get_logger('socimorrow.api.report')
 
 
+# simulation_id -> task id of its latest report generation in this process
+_report_tasks: dict = {}
+
+
+def _running_report_task(simulation_id: str):
+    """The unfinished report task of this simulation, if any."""
+    task_id = _report_tasks.get(simulation_id)
+    task = TaskManager().get_task(task_id) if task_id else None
+    if task and task.status in (TaskStatus.PENDING, TaskStatus.PROCESSING):
+        return task
+    return None
+
+
 # ============== Report generation endpoints ==============
 
 @report_bp.route('/generate', methods=['POST'])
@@ -56,7 +69,7 @@ def generate_report():
         }
     """
     try:
-        data = request.get_json() or {}
+        data = request.get_json(silent=True) or {}
         
         simulation_id = data.get('simulation_id')
         if not simulation_id:
@@ -82,12 +95,12 @@ def generate_report():
                 "error": t('api.simulationNotFound', id=simulation_id)
             }), 404
 
-        run_state = SimulationRunner.get_run_state(simulation_id)
+        # A dead process must not keep reports blocked forever
+        run_state = SimulationRunner.reconcile_stale(simulation_id)
         updater = ZepGraphMemoryManager.get_updater(simulation_id)
         active_statuses = {
             RunnerStatus.STARTING,
             RunnerStatus.RUNNING,
-            RunnerStatus.PAUSED,
             RunnerStatus.STOPPING,
         }
         if updater is not None or (
@@ -209,6 +222,15 @@ def generate_report():
                     ),
                 }), 409
 
+            running = _running_report_task(simulation_id)
+            if running is not None:
+                return jsonify({
+                    "success": False,
+                    "error": "A report is already being generated for this simulation",
+                    "task_id": running.task_id,
+                    "report_id": running.metadata.get("report_id"),
+                }), 409
+
             # Cached-report reuse is now part of the same atomic barrier, so a
             # concurrent rerun cannot make the returned report stale between
             # the status check and response.
@@ -219,6 +241,9 @@ def generate_report():
                 if (
                     existing_report
                     and existing_report.status == ReportStatus.COMPLETED
+                    # A report written before the latest run is stale
+                    and (existing_report.created_at or "")
+                    >= (getattr(refreshed_run_state, "started_at", None) or "")
                 ):
                     return jsonify({
                         "success": True,
@@ -240,6 +265,7 @@ def generate_report():
                     "report_id": report_id
                 }
             )
+            _report_tasks[simulation_id] = task_id
             current_locale = get_locale()
             register_graph_reader(graph_id, report_id)
 
@@ -341,13 +367,14 @@ def get_generate_status():
         }
     """
     try:
-        data = request.get_json() or {}
+        data = request.get_json(silent=True) or {}
         
         task_id = data.get('task_id')
         simulation_id = data.get('simulation_id')
         
         # If simulation_id is provided, first check whether a completed report already exists
-        if simulation_id:
+        # (not while a regeneration is running: that would report the old one)
+        if simulation_id and _running_report_task(simulation_id) is None:
             existing_report = ReportManager.get_report_by_simulation(simulation_id)
             if existing_report and existing_report.status == ReportStatus.COMPLETED:
                 return jsonify({
@@ -374,7 +401,8 @@ def get_generate_status():
         if not task:
             return jsonify({
                 "success": False,
-                "error": t('api.taskNotFound', id=task_id)
+                "error": t('api.taskNotFound', id=task_id),
+                "error_code": "task_lost",
             }), 404
         
         return jsonify({
@@ -588,7 +616,7 @@ def chat_with_report_agent():
         }
     """
     try:
-        data = request.get_json() or {}
+        data = request.get_json(silent=True) or {}
         
         simulation_id = data.get('simulation_id')
         message = data.get('message')
@@ -1000,7 +1028,7 @@ def search_graph_tool():
         }
     """
     try:
-        data = request.get_json() or {}
+        data = request.get_json(silent=True) or {}
         
         graph_id = data.get('graph_id')
         query = data.get('query')
@@ -1042,7 +1070,7 @@ def get_graph_statistics_tool():
         }
     """
     try:
-        data = request.get_json() or {}
+        data = request.get_json(silent=True) or {}
         
         graph_id = data.get('graph_id')
         

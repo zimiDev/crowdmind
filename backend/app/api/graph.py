@@ -63,7 +63,6 @@ def _active_graph_consumers(graph_id: str) -> list[str]:
     active_runner_statuses = {
         RunnerStatus.STARTING,
         RunnerStatus.RUNNING,
-        RunnerStatus.PAUSED,
         RunnerStatus.STOPPING,
     }
     for simulation in SimulationManager().list_simulations():
@@ -198,6 +197,15 @@ def _delete_project_impl(project_id: str):
             "error": t('api.graphBuilding')
         }), 409
 
+    manager = SimulationManager()
+    simulations = manager.list_simulations(project_id=project_id)
+    busy = [s.simulation_id for s in simulations if manager.is_busy(s.simulation_id)]
+    if busy:
+        return jsonify({
+            "success": False,
+            "error": f"Stop these simulations before deleting the project: {', '.join(busy)}",
+        }), 409
+
     graph_id = project.graph_id
     graph_guard = (
         graph_lifecycle_lock(graph_id) if graph_id else nullcontext()
@@ -207,6 +215,8 @@ def _delete_project_impl(project_id: str):
             _delete_cloud_graph_if_present(graph_id)
         except GraphInUseError as error:
             return jsonify({"success": False, "error": str(error)}), 409
+        for simulation in simulations:
+            manager.delete_simulation(simulation.simulation_id)
         # The local reference remains protected until it is removed, so a new
         # simulation cannot claim the just-deleted graph in between.
         success = ProjectManager.delete_project(project_id)
@@ -530,7 +540,7 @@ def _build_graph_impl():
             }), 500
         
         # Parse the request
-        data = request.get_json() or {}
+        data = request.get_json(silent=True) or {}
         project_id = data.get('project_id')
         logger.debug(f"Request parameters: project_id={project_id}")
         
@@ -883,7 +893,8 @@ def get_task(task_id: str):
     if not task:
         return jsonify({
             "success": False,
-            "error": t('api.taskNotFound', id=task_id)
+            "error": t('api.taskNotFound', id=task_id),
+            "error_code": "task_lost",
         }), 404
     
     return jsonify({

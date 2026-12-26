@@ -52,6 +52,42 @@ def _check_ids(values) -> str | None:
     return None
 
 
+_BOOL_KEYS = (
+    "force", "force_regenerate", "enable_twitter", "enable_reddit",
+    "enable_graph_memory_update", "use_llm", "use_llm_for_profiles",
+)
+
+
+def _check_types(body: dict) -> str | None:
+    for key in _BOOL_KEYS:
+        if key in body and type(body[key]) is not bool:
+            return f"{key} must be a JSON boolean"
+    for key in ("agent_id", "parallel_profile_count", "chunk_size", "chunk_overlap", "limit"):
+        value = body.get(key)
+        if value is not None and (type(value) is not int or value < 0):
+            return f"{key} must be a non-negative integer"
+    for key in ("prompt", "platform", "requirement", "query", "simulation_requirement"):
+        if body.get(key) is not None and not isinstance(body[key], str):
+            return f"{key} must be a string"
+    types = body.get("entity_types")
+    if types is not None and (
+        not isinstance(types, list) or not all(isinstance(item, str) for item in types)
+    ):
+        return "entity_types must be a list of strings"
+    interviews = body.get("interviews")
+    if interviews is not None and (
+        not isinstance(interviews, list)
+        or not all(
+            isinstance(item, dict)
+            and type(item.get("agent_id", 0)) is int
+            and isinstance(item.get("prompt", ""), str)
+            for item in interviews
+        )
+    ):
+        return "interviews must be a list of {agent_id: integer, prompt: string}"
+    return None
+
+
 def _check_bounds(body: dict) -> str | None:
     endpoint = request.endpoint
     if endpoint == "graph.build_graph":
@@ -112,13 +148,16 @@ def validate_request():
         return _error("Invalid platform")
 
     body = {}
-    if request.method not in {"GET", "HEAD", "OPTIONS"} and request.is_json:
-        parsed = request.get_json(silent=True)
-        if parsed is not None:
-            if not isinstance(parsed, dict):
-                return _error("Request body must be a JSON object")
-            body = parsed
-    error = _check_ids(body) or _check_bounds(body)
+    if (
+        request.method not in {"GET", "HEAD", "OPTIONS"}
+        and request.mimetype != "multipart/form-data"
+        and request.get_data(cache=True)
+    ):
+        parsed = request.get_json(silent=True) if request.is_json else None
+        if not isinstance(parsed, dict):
+            return _error("Request body must be a JSON object")
+        body = parsed
+    error = _check_ids(body) or _check_bounds(body) or _check_types(body)
     if error:
         return _error(error)
 

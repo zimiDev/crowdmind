@@ -212,7 +212,9 @@
     "forceStopSuccess": "Simulation force stopped",
     "forceStopFailed": "Force stop failed: {error}",
     "startGenerateReportBtn": "Generate Report",
-    "generatingReportBtn": "Starting..."
+    "generatingReportBtn": "Starting...",
+    "restartBtn": "Restart simulation",
+    "restartConfirm": "Restart this simulation? The results of the previous run will be deleted."
   },
   "step4": {
     "generatingSection": "Generating {title}...",
@@ -460,6 +462,9 @@
     "preparingScripts": "Preparing Scripts"
   },
   "log": {
+    "resumingRun": "A simulation run is in progress; reconnecting",
+    "showingResults": "Showing the previous run. Use Restart to run it again.",
+    "pollingLost": "Lost contact with the run status: {error}",
     "preparingGoBack": "Preparing to return to Step 2, closing simulation...",
     "closingSimEnv": "Closing simulation environment...",
     "simEnvClosed": "✓ Simulation environment closed",

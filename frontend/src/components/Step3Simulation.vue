@@ -91,6 +91,14 @@
       </div>
 
       <div class="action-controls">
+        <button
+          v-if="phase === 2 || startError"
+          class="action-btn secondary"
+          :disabled="isStarting || isGeneratingReport"
+          @click="handleRestart"
+        >
+          {{ $t('step3.restartBtn') }}
+        </button>
         <button 
           class="action-btn primary"
           :disabled="phase !== 2 || isGeneratingReport"
@@ -296,6 +304,8 @@ import {
   getRunStatusDetail
 } from '../api/simulation'
 import { generateReport } from '../api/report'
+import { createPollGuard } from '../utils/pollGuard'
+import { resumeAction } from '../utils/runState'
 
 const { t } = useI18n()
 
@@ -380,7 +390,7 @@ const resetAllState = () => {
 }
 
 // Start simulation
-const doStartSimulation = async () => {
+const doStartSimulation = async ({ force = false } = {}) => {
   if (!props.simulationId) {
     addLog(t('log.errorMissingSimId'))
     return
@@ -398,7 +408,7 @@ const doStartSimulation = async () => {
     const params = {
       simulation_id: props.simulationId,
       platform: 'parallel',
-      force: true,  // Force a restart
+      force,  // true only for an explicit, confirmed restart
       enable_graph_memory_update: true  // Enable dynamic graph updates
     }
     
@@ -436,6 +446,47 @@ const doStartSimulation = async () => {
   }
 }
 
+// Restarting deletes the previous run's logs, so it is always confirmed
+const handleRestart = () => {
+  if (window.confirm(t('step3.restartConfirm'))) {
+    doStartSimulation({ force: true })
+  }
+}
+
+// On mount (including page refresh): pick up an existing run, never replace it
+const resumeOrStart = async () => {
+  try {
+    const res = await getRunStatus(props.simulationId)
+    const data = res.data || {}
+    const action = resumeAction(data.runner_status)
+    if (action === 'start') {
+      await doStartSimulation()
+      return
+    }
+    runStatus.value = data
+    await fetchRunStatusDetail()
+    if (action === 'poll') {
+      addLog(t('log.resumingRun'))
+      phase.value = 1
+      emit('update-status', 'processing')
+      startStatusPolling()
+      startDetailPolling()
+    } else {
+      addLog(t('log.showingResults'))
+      phase.value = 2
+      if (data.runner_status === 'failed') {
+        addLog(t('log.simFailed') + (data.error ? `: ${data.error}` : ''))
+      }
+      emit('update-status', data.runner_status === 'failed' ? 'error' : 'completed')
+    }
+  } catch (err) {
+    // Unknown state: do not start anything on a guess
+    startError.value = err.message
+    addLog(t('log.startException', { error: err.message }))
+    emit('update-status', 'error')
+  }
+}
+
 // Stop simulation
 const handleStopSimulation = async () => {
   if (!props.simulationId) return
@@ -465,7 +516,10 @@ const handleStopSimulation = async () => {
 let statusTimer = null
 let detailTimer = null
 
+let statusGuard = createPollGuard()
+
 const startStatusPolling = () => {
+  statusGuard = createPollGuard()
   statusTimer = setInterval(fetchRunStatus, 2000)
 }
 
@@ -494,6 +548,7 @@ const fetchRunStatus = async () => {
   try {
     const res = await getRunStatus(props.simulationId)
     
+    statusGuard.ok()
     if (res.success && res.data) {
       const data = res.data
       
@@ -530,31 +585,13 @@ const fetchRunStatus = async () => {
     }
   } catch (err) {
     console.warn('Failed to get run status:', err)
+    if (statusGuard.failed(err)) {
+      stopPolling()
+      startError.value = err.message
+      addLog(t('log.pollingLost', { error: err.message }))
+      emit('update-status', 'error')
+    }
   }
-}
-
-// Check whether all enabled platforms have completed
-const checkPlatformsCompleted = (data) => {
-  // Return false if there is no platform data
-  if (!data) return false
-  
-  // Check each platform's completion state
-  const twitterCompleted = data.twitter_completed === true
-  const redditCompleted = data.reddit_completed === true
-  
-  // If at least one platform has completed, check whether all enabled platforms have completed
-  // Use actions_count to tell whether a platform is enabled (count > 0, or running was once true)
-  const twitterEnabled = (data.twitter_actions_count > 0) || data.twitter_running || twitterCompleted
-  const redditEnabled = (data.reddit_actions_count > 0) || data.reddit_running || redditCompleted
-  
-  // Return false if no platform is enabled
-  if (!twitterEnabled && !redditEnabled) return false
-  
-  // Check whether all enabled platforms have completed
-  if (twitterEnabled && !twitterCompleted) return false
-  if (redditEnabled && !redditCompleted) return false
-  
-  return true
 }
 
 const fetchRunStatusDetail = async () => {
@@ -658,7 +695,7 @@ const handleNextStep = async () => {
   try {
     const res = await generateReport({
       simulation_id: props.simulationId,
-      force_regenerate: true
+      // An up-to-date report is reused
     })
     
     if (res.success && res.data) {
@@ -672,6 +709,12 @@ const handleNextStep = async () => {
       isGeneratingReport.value = false
     }
   } catch (err) {
+    const running = err.response?.status === 409 && err.response.data?.report_id
+    if (running) {
+      // Already being generated (e.g. started before a refresh): follow it
+      router.push({ name: 'Report', params: { reportId: running } })
+      return
+    }
     addLog(t('log.reportGenException', { error: err.message }))
     isGeneratingReport.value = false
   }
@@ -690,7 +733,7 @@ watch(() => props.systemLogs?.length, () => {
 onMounted(() => {
   addLog(t('log.step3Init'))
   if (props.simulationId) {
-    doStartSimulation()
+    resumeOrStart()
   }
 })
 
@@ -895,6 +938,12 @@ onUnmounted(() => {
 
 .action-btn.primary:hover:not(:disabled) {
   background: var(--accent-hover);
+}
+
+.action-btn.secondary {
+  background: var(--surface-2);
+  color: inherit;
+  border: 1px solid var(--border);
 }
 
 .action-btn:disabled {

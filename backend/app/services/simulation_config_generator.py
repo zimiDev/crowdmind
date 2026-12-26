@@ -12,16 +12,18 @@ Generation is split into steps to avoid failures caused by producing overly long
 
 import json
 import math
+import time
 from typing import Dict, Any, List, Optional, Callable
 from dataclasses import dataclass, field, asdict
 from datetime import datetime
 
-from openai import OpenAI
 
 from ..config import Config
 from ..utils.logger import get_logger
 from ..utils.locale import get_language_instruction, t
 from ..utils.openai_chat_compat import create_chat_completion, extract_chat_completion_text
+from ..utils.llm_client import create_openai_client
+from ..utils.llm_retry import retry_delay
 from .zep_entity_reader import EntityNode, ZepEntityReader
 
 logger = get_logger('socimorrow.simulation_config')
@@ -79,6 +81,9 @@ class AgentActivityConfig:
     
     # Influence weight (determines the probability that its posts are seen by other agents)
     influence_weight: float = 1.0
+    
+    # "llm", or "rule_fallback" when the model call failed or skipped this agent
+    generated_by: str = "llm"
 
 
 @dataclass  
@@ -173,6 +178,8 @@ class SimulationParameters:
     # Generation metadata
     generated_at: str = field(default_factory=lambda: datetime.now().isoformat())
     generation_reasoning: str = ""  # Reasoning notes from the LLM
+    # Parts produced by rules instead of the LLM, e.g. "time_config"
+    fallbacks: List[str] = field(default_factory=list)
     
     def to_dict(self) -> Dict[str, Any]:
         """Convert to a dictionary"""
@@ -191,6 +198,7 @@ class SimulationParameters:
             "llm_base_url": self.llm_base_url,
             "generated_at": self.generated_at,
             "generation_reasoning": self.generation_reasoning,
+            "fallbacks": self.fallbacks,
         }
     
     def to_json(self, indent: int = 2) -> str:
@@ -236,12 +244,8 @@ class SimulationConfigGenerator:
         if not self.api_key:
             raise ValueError("LLM_API_KEY is not configured")
         
-        self.client = OpenAI(
-            api_key=self.api_key,
-            base_url=self.base_url,
-            timeout=Config.LLM_TIMEOUT_SECONDS,
-            max_retries=Config.LLM_MAX_RETRIES
-        )
+        # max_retries=0: the generation loop below owns retries and backoff
+        self.client = create_openai_client(self.api_key, self.base_url, max_retries=0)
     
     def generate_config(
         self,
@@ -377,6 +381,17 @@ class SimulationConfigGenerator:
             generation_reasoning=" | ".join(reasoning_parts)
         )
         
+        rule_parts = [
+            name for name, result in (
+                ("time_config", time_config_result), ("event_config", event_config_result)
+            )
+            if result.get("generated_by") == "rule_fallback"
+        ]
+        rule_agents = sum(a.generated_by == "rule_fallback" for a in all_agent_configs)
+        if rule_agents:
+            rule_parts.append(f"agent_configs:{rule_agents}")
+        params.fallbacks = rule_parts
+        
         logger.info(f"Simulation configuration generated: {len(params.agent_configs)} agent configurations")
         
         return params
@@ -452,7 +467,7 @@ class SimulationConfigGenerator:
                     ],
                     response_format={"type": "json_object"},
                     temperature=0.7 - (attempt * 0.1),  # Lower the temperature on each retry
-                    # Do not set max_tokens; let the LLM write freely
+                    max_tokens=Config.LLM_MAX_OUTPUT_TOKENS,
                 )
                 
                 content = extract_chat_completion_text(response)
@@ -479,8 +494,8 @@ class SimulationConfigGenerator:
             except Exception as e:
                 logger.warning(f"LLM call failed (attempt {attempt+1}): {str(e)[:80]}")
                 last_error = e
-                import time
-                time.sleep(2 * (attempt + 1))
+                if attempt + 1 < max_attempts:
+                    time.sleep(retry_delay(e, attempt))
         
         raise last_error or Exception("LLM call failed")
     
@@ -609,7 +624,8 @@ Field descriptions:
             "off_peak_hours": [0, 1, 2, 3, 4, 5],
             "morning_hours": [6, 7, 8],
             "work_hours": [9, 10, 11, 12, 13, 14, 15, 16, 17, 18],
-            "reasoning": "Using the default generic daily routine configuration (UTC) (1 hour per round)"
+            "reasoning": "Using the default generic daily routine configuration (UTC) (1 hour per round)",
+            "generated_by": "rule_fallback",
         }
     
     def _parse_time_config(self, result: Dict[str, Any], num_entities: int) -> TimeSimulationConfig:
@@ -717,7 +733,8 @@ Return JSON format (no markdown):
                 "hot_topics": [],
                 "narrative_direction": "",
                 "initial_posts": [],
-                "reasoning": "Using the default configuration"
+                "reasoning": "Using the default configuration",
+                "generated_by": "rule_fallback",
             }
     
     def _parse_event_config(self, result: Dict[str, Any]) -> EventConfig:
@@ -888,9 +905,12 @@ Return JSON format (no markdown):
             
             # If the LLM did not generate it, generate using rules
             if not cfg:
-                cfg = self._generate_agent_config_by_rule(entity)
+                cfg = {**self._generate_agent_config_by_rule(entity), "generated_by": "rule_fallback"}
+            else:
+                cfg = {**cfg, "generated_by": "llm"}
             
             config = AgentActivityConfig(
+                generated_by=cfg.get("generated_by", "llm"),
                 agent_id=agent_id,
                 entity_uuid=entity.uuid,
                 entity_name=entity.name,

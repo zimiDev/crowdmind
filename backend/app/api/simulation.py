@@ -4,6 +4,7 @@ Step2: Zep entity reading and filtering, OASIS simulation preparation and execut
 """
 
 import os
+import threading
 from contextlib import nullcontext
 from flask import request, jsonify, send_file
 
@@ -16,16 +17,36 @@ from ..services.simulation_runner import (
     SimulationRunner,
     RunnerStatus,
     SimulationStopPending,
+    SimulationNotFound,
+    ACTIVE_RUNNER_STATUSES,
 )
 from ..services.zep_graph_memory_updater import ZepGraphMemoryManager
 from ..utils.logger import get_logger
 from ..utils.locale import t, get_locale, set_locale
 from ..utils.ids import safe_id_path
 from ..utils.errors import internal_error_response, mark_public_error, safe_error_message
+from ..utils.atomic_write import write_json_atomic
 from ..utils.zep_lifecycle import get_graph_readers, graph_lifecycle_lock
 from ..models.project import ProjectManager
 
 logger = get_logger('socimorrow.api.simulation')
+
+# simulation_id -> prepare task id (None until the task exists)
+_preparing: dict = {}
+_preparing_lock = threading.Lock()
+
+
+def _release_prepare(simulation_id: str) -> None:
+    with _preparing_lock:
+        _preparing.pop(simulation_id, None)
+
+
+def _prepare_conflict(simulation_id: str):
+    return jsonify({
+        "success": False,
+        "error": "This simulation is already being prepared",
+        "task_id": _preparing.get(simulation_id),
+    }), 409
 
 
 def _get_default_platform(simulation_id: str) -> str:
@@ -214,7 +235,7 @@ def create_simulation():
         }
     """
     try:
-        data = request.get_json() or {}
+        data = request.get_json(silent=True) or {}
         
         project_id = data.get('project_id')
         if not project_id:
@@ -344,8 +365,7 @@ def _check_simulation_prepared(simulation_id: str) -> tuple:
                     state_data["status"] = "ready"
                     from datetime import datetime
                     state_data["updated_at"] = datetime.now().isoformat()
-                    with open(state_file, 'w', encoding='utf-8') as f:
-                        json.dump(state_data, f, ensure_ascii=False, indent=2)
+                    write_json_atomic(state_file, state_data)
                     logger.info(f"Auto-updated simulation status: {simulation_id} preparing -> ready")
                     status = "ready"
                 except Exception as e:
@@ -416,13 +436,13 @@ def prepare_simulation():
             }
         }
     """
-    import threading
     import os
     from ..models.task import TaskManager, TaskStatus
     from ..config import Config
     
+    claimed = None  # released here unless the background task takes over
     try:
-        data = request.get_json() or {}
+        data = request.get_json(silent=True) or {}
         
         simulation_id = data.get('simulation_id')
         if not simulation_id:
@@ -443,6 +463,20 @@ def prepare_simulation():
         # Check whether regeneration is forced
         force_regenerate = data.get('force_regenerate', False)
         logger.info(f"Handling /prepare request: simulation_id={simulation_id}, force_regenerate={force_regenerate}")
+        
+        with _preparing_lock:
+            if simulation_id in _preparing:
+                return _prepare_conflict(simulation_id)
+            _preparing[simulation_id] = None
+            claimed = simulation_id
+        
+        run_state = SimulationRunner.reconcile_stale(simulation_id)
+        if run_state is not None and run_state.runner_status in ACTIVE_RUNNER_STATUSES:
+            if force_regenerate or not _check_simulation_prepared(simulation_id)[0]:
+                return jsonify({
+                    "success": False,
+                    "error": "Stop the running simulation before preparing it again",
+                }), 409
         
         # Check whether already prepared (to avoid regenerating)
         if not force_regenerate:
@@ -515,6 +549,9 @@ def prepare_simulation():
                 "project_id": state.project_id
             }
         )
+        
+        with _preparing_lock:
+            _preparing[simulation_id] = task_id
         
         # Update simulation state (including the pre-fetched entity count)
         state.status = SimulationStatus.PREPARING
@@ -631,10 +668,13 @@ def prepare_simulation():
                     state.status = SimulationStatus.FAILED
                     state.error = public_error
                     manager._save_simulation_state(state)
+            finally:
+                _release_prepare(simulation_id)
         
         # Start the background thread
         thread = threading.Thread(target=run_prepare, daemon=True)
         thread.start()
+        claimed = None
         
         return jsonify({
             "success": True,
@@ -658,6 +698,10 @@ def prepare_simulation():
     except Exception as e:
         logger.error(f"Failed to start preparation task: {str(e)}")
         return internal_error_response()
+    
+    finally:
+        if claimed:
+            _release_prepare(claimed)
 
 
 @simulation_bp.route('/prepare/status', methods=['POST'])
@@ -691,7 +735,7 @@ def get_prepare_status():
     from ..models.task import TaskManager
     
     try:
-        data = request.get_json() or {}
+        data = request.get_json(silent=True) or {}
         
         task_id = data.get('task_id')
         simulation_id = data.get('simulation_id')
@@ -754,7 +798,8 @@ def get_prepare_status():
             
             return jsonify({
                 "success": False,
-                "error": t('api.taskNotFound', id=task_id)
+                "error": t('api.taskNotFound', id=task_id),
+                "error_code": "task_lost",
             }), 404
         
         task_dict = task.to_dict()
@@ -796,6 +841,30 @@ def get_simulation(simulation_id: str):
         
     except Exception as e:
         logger.error(f"Failed to get simulation status: {str(e)}")
+        return internal_error_response()
+
+
+@simulation_bp.route('/<simulation_id>', methods=['DELETE'])
+def delete_simulation(simulation_id: str):
+    """Delete one simulation's directory; refused while it is running or preparing."""
+    try:
+        manager = SimulationManager()
+        if not manager.exists(simulation_id):
+            return jsonify({
+                "success": False,
+                "error": t('api.simulationNotFound', id=simulation_id)
+            }), 404
+        with _preparing_lock:
+            if simulation_id in _preparing:
+                return _prepare_conflict(simulation_id)
+            if manager.is_busy(simulation_id):
+                return jsonify({
+                    "success": False,
+                    "error": "Stop the simulation before deleting it"
+                }), 409
+            manager.delete_simulation(simulation_id)
+        return jsonify({"success": True, "data": {"simulation_id": simulation_id}})
+    except Exception:
         return internal_error_response()
 
 
@@ -1327,9 +1396,8 @@ def download_simulation_script(script_name: str):
     Download a simulation run script (generic scripts in backend/scripts/)
     
     Allowed values for script_name:
-        - run_twitter_simulation.py
-        - run_reddit_simulation.py
         - run_parallel_simulation.py
+        - ipc_wait.py
         - action_logger.py
     """
     try:
@@ -1338,9 +1406,8 @@ def download_simulation_script(script_name: str):
         
         # Validate the script name
         allowed_scripts = [
-            "run_twitter_simulation.py",
-            "run_reddit_simulation.py", 
             "run_parallel_simulation.py",
+            "ipc_wait.py",
             "action_logger.py"
         ]
         
@@ -1385,7 +1452,7 @@ def generate_profiles():
         }
     """
     try:
-        data = request.get_json() or {}
+        data = request.get_json(silent=True) or {}
         
         graph_id = data.get('graph_id')
         if not graph_id:
@@ -1483,7 +1550,7 @@ def start_simulation():
         }
     """
     try:
-        data = request.get_json() or {}
+        data = request.get_json(silent=True) or {}
 
         simulation_id = data.get('simulation_id')
         if not simulation_id:
@@ -1539,88 +1606,97 @@ def start_simulation():
             }), 404
 
         force_restarted = False
+        if simulation_id in _preparing:
+            return _prepare_conflict(simulation_id)
         
-        # Smart status handling: allow restarting if preparation is complete
+        # Allow restarting if preparation is complete
         if state.status != SimulationStatus.READY:
-            # Check whether preparation is complete
             is_prepared, prepare_info = _check_simulation_prepared(simulation_id)
-
-            if is_prepared:
-                run_state = SimulationRunner.get_run_state(simulation_id)
-                updater = ZepGraphMemoryManager.get_updater(simulation_id)
-                needs_finalization = bool(
-                    run_state
-                    and run_state.runner_status in {
-                        RunnerStatus.RUNNING,
-                        RunnerStatus.PAUSED,
-                        RunnerStatus.STOPPING,
-                        RunnerStatus.FAILED,
-                    }
-                    and (
-                        run_state.runner_status
-                        in {
-                            RunnerStatus.RUNNING,
-                            RunnerStatus.PAUSED,
-                            RunnerStatus.STOPPING,
-                        }
-                        or updater is not None
-                    )
-                )
-                if needs_finalization:
-                    if not force:
-                        return jsonify({
-                            "success": False,
-                            "error": t('api.simRunningForceHint')
-                        }), 400
-                    logger.info(f"Force mode: stopping the old simulation first {simulation_id}")
-                    try:
-                        stopped = SimulationRunner.stop_simulation(simulation_id)
-                    except SimulationStopPending as error:
-                        return jsonify({
-                            "success": False,
-                            "pending": True,
-                            "error": str(error),
-                        }), 409
-                    except Exception as error:
-                        return jsonify({
-                            "success": False,
-                            "error": (
-                                "Cannot restart until the previous simulation "
-                                f"finalizes safely: {error}"
-                            ),
-                        }), 409
-                    if stopped.runner_status != RunnerStatus.STOPPED:
-                        return jsonify({
-                            "success": False,
-                            "error": "Previous simulation did not reach STOPPED",
-                        }), 409
-
-                # In force mode, clear the run logs
-                if force:
-                    logger.info(f"Force mode: clearing simulation logs {simulation_id}")
-                    cleanup_result = SimulationRunner.cleanup_simulation_logs(simulation_id)
-                    if not cleanup_result.get("success"):
-                        logger.error(
-                            "Failed to clean previous simulation logs: %s",
-                            cleanup_result.get('errors'),
-                        )
-                        mark_public_error()
-                        return jsonify({
-                            "success": False,
-                            "error": "Failed to clean previous simulation logs; see server logs",
-                        }), 500
-                    force_restarted = True
-
-                # Process does not exist or has ended; reset status to ready
-                logger.info(f"Simulation {simulation_id} preparation is complete; resetting status to ready (previous status: {state.status.value})")
-                state.status = SimulationStatus.READY
-                manager._save_simulation_state(state)
-            else:
-                # Preparation is not complete
+            if not is_prepared:
                 return jsonify({
                     "success": False,
                     "error": t('api.simNotReady', status=state.status.value)
                 }), 400
+        
+        run_state = SimulationRunner.reconcile_stale(simulation_id)
+        updater = ZepGraphMemoryManager.get_updater(simulation_id)
+        needs_finalization = bool(
+            run_state
+            and run_state.runner_status in {
+                RunnerStatus.STARTING,
+                RunnerStatus.RUNNING,
+                RunnerStatus.STOPPING,
+                RunnerStatus.FAILED,
+            }
+            and (
+                run_state.runner_status
+                in {
+                    RunnerStatus.STARTING,
+                    RunnerStatus.RUNNING,
+                    RunnerStatus.STOPPING,
+                }
+                or updater is not None
+            )
+        )
+        if needs_finalization:
+            if not force:
+                return jsonify({
+                    "success": False,
+                    "error": t('api.simRunningForceHint')
+                }), 400
+            logger.info(f"Force mode: stopping the old simulation first {simulation_id}")
+            try:
+                stopped = SimulationRunner.stop_simulation(simulation_id)
+            except SimulationStopPending as error:
+                return jsonify({
+                    "success": False,
+                    "pending": True,
+                    "error": str(error),
+                }), 409
+            except Exception as error:
+                return jsonify({
+                    "success": False,
+                    "error": (
+                        "Cannot restart until the previous simulation "
+                        f"finalizes safely: {error}"
+                    ),
+                }), 409
+            if stopped.runner_status != RunnerStatus.STOPPED:
+                return jsonify({
+                    "success": False,
+                    "error": "Previous simulation did not reach STOPPED",
+                }), 409
+
+        if force:
+            try:
+                # Also ends a finished run's process kept alive for interviews
+                SimulationRunner.retire_process(simulation_id)
+            except (ValueError, RuntimeError) as error:
+                return jsonify({"success": False, "error": str(error)}), 409
+            logger.info(f"Force mode: clearing simulation logs {simulation_id}")
+            cleanup_result = SimulationRunner.cleanup_simulation_logs(simulation_id)
+            if not cleanup_result.get("success"):
+                logger.error(
+                    "Failed to clean previous simulation logs: %s",
+                    cleanup_result.get('errors'),
+                )
+                mark_public_error()
+                return jsonify({
+                    "success": False,
+                    "error": "Failed to clean previous simulation logs; see server logs",
+                }), 500
+            force_restarted = run_state is not None
+        elif SimulationRunner.has_run_results(simulation_id):
+            return jsonify({
+                "success": False,
+                "error": "This simulation already has results; use force=true to restart it",
+                "has_results": True,
+            }), 409
+        
+        if state.status != SimulationStatus.READY:
+            logger.info(f"Resetting simulation {simulation_id} to ready (previous status: {state.status.value})")
+            state.status = SimulationStatus.READY
+            manager._save_simulation_state(state)
         
         # Get the graph ID (for graph memory update)
         graph_id = None
@@ -1747,7 +1823,7 @@ def stop_simulation():
         }
     """
     try:
-        data = request.get_json() or {}
+        data = request.get_json(silent=True) or {}
         
         simulation_id = data.get('simulation_id')
         if not simulation_id:
@@ -1777,6 +1853,9 @@ def stop_simulation():
             "pending": True,
             "error": str(e),
         }), 202
+
+    except SimulationNotFound as e:
+        return jsonify({"success": False, "error": str(e)}), 404
 
     except ValueError as e:
         return jsonify({
@@ -2262,7 +2341,7 @@ def interview_agent():
         }
     """
     try:
-        data = request.get_json() or {}
+        data = request.get_json(silent=True) or {}
         
         simulation_id = data.get('simulation_id')
         agent_id = data.get('agent_id')
@@ -2381,7 +2460,7 @@ def interview_agents_batch():
         }
     """
     try:
-        data = request.get_json() or {}
+        data = request.get_json(silent=True) or {}
 
         simulation_id = data.get('simulation_id')
         interviews = data.get('interviews')
@@ -2505,7 +2584,7 @@ def interview_all_agents():
         }
     """
     try:
-        data = request.get_json() or {}
+        data = request.get_json(silent=True) or {}
 
         simulation_id = data.get('simulation_id')
         prompt = data.get('prompt')
@@ -2606,7 +2685,7 @@ def get_interview_history():
         }
     """
     try:
-        data = request.get_json() or {}
+        data = request.get_json(silent=True) or {}
         
         simulation_id = data.get('simulation_id')
         platform = data.get('platform')  # If omitted, returns history from both platforms
@@ -2664,7 +2743,7 @@ def get_env_status():
         }
     """
     try:
-        data = request.get_json() or {}
+        data = request.get_json(silent=True) or {}
         
         simulation_id = data.get('simulation_id')
         
@@ -2727,7 +2806,7 @@ def close_simulation_env():
         }
     """
     try:
-        data = request.get_json() or {}
+        data = request.get_json(silent=True) or {}
         
         simulation_id = data.get('simulation_id')
         timeout = data.get('timeout', 30)

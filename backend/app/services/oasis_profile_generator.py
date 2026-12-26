@@ -8,6 +8,7 @@ Improvements:
 3. Distinguish between individual entities and abstract group entities
 """
 
+import io
 import json
 import random
 import time
@@ -15,11 +16,13 @@ from typing import Dict, Any, List, Optional
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from openai import OpenAI
 from ..config import Config
 from ..utils.logger import get_logger
 from ..utils.locale import get_language_instruction, get_locale, set_locale, t
 from ..utils.openai_chat_compat import create_chat_completion, extract_chat_completion_text
+from ..utils.llm_client import create_openai_client
+from ..utils.llm_retry import retry_delay
+from ..utils.atomic_write import write_json_atomic, write_text_atomic
 from ..utils.zep import (
     call_zep_read_with_retry,
     get_zep_client,
@@ -106,6 +109,9 @@ class OasisAgentProfile:
     source_entity_uuid: Optional[str] = None
     source_entity_type: Optional[str] = None
     
+    # "rule_fallback" when the LLM persona failed and rules were used instead
+    generated_by: Optional[str] = None
+    
     created_at: str = field(default_factory=lambda: datetime.now().strftime("%Y-%m-%d"))
     
     def __post_init__(self):
@@ -145,6 +151,9 @@ class OasisAgentProfile:
             profile["profession"] = self.profession
         if self.interested_topics:
             profile["interested_topics"] = self.interested_topics
+        
+        if self.generated_by:
+            profile["generated_by"] = self.generated_by
         
         return profile
     
@@ -198,6 +207,7 @@ class OasisAgentProfile:
             "interested_topics": self.interested_topics,
             "source_entity_uuid": self.source_entity_uuid,
             "source_entity_type": self.source_entity_type,
+            "generated_by": self.generated_by,
             "created_at": self.created_at,
         }
 
@@ -249,12 +259,8 @@ class OasisProfileGenerator:
         if not self.api_key:
             raise ValueError("LLM_API_KEY is not configured")
         
-        self.client = OpenAI(
-            api_key=self.api_key,
-            base_url=self.base_url,
-            timeout=Config.LLM_TIMEOUT_SECONDS,
-            max_retries=Config.LLM_MAX_RETRIES
-        )
+        # max_retries=0: the generation loop below owns retries and backoff
+        self.client = create_openai_client(self.api_key, self.base_url, max_retries=0)
         
         # Zep client used to retrieve rich context
         self.zep_api_key = zep_api_key or Config.ZEP_API_KEY
@@ -317,6 +323,7 @@ class OasisProfileGenerator:
             name=name,
             bio=profile_data.get("bio", f"{entity_type}: {name}"),
             persona=profile_data.get("persona", entity.summary or f"A {entity_type} named {name}."),
+            generated_by=profile_data.get("generated_by"),
             karma=profile_data.get("karma", random.randint(500, 5000)),
             friend_count=profile_data.get("friend_count", random.randint(50, 500)),
             follower_count=profile_data.get("follower_count", random.randint(100, 1000)),
@@ -575,7 +582,7 @@ class OasisProfileGenerator:
                     ],
                     response_format={"type": "json_object"},
                     temperature=0.7 - (attempt * 0.1),  # Lower the temperature on each retry
-                    # Do not set max_tokens; let the LLM write freely
+                    max_tokens=Config.LLM_MAX_OUTPUT_TOKENS,
                 )
                 
                 content = extract_chat_completion_text(response)
@@ -612,13 +619,16 @@ class OasisProfileGenerator:
             except Exception as e:
                 logger.warning(f"LLM call failed (attempt {attempt+1}): {str(e)[:80]}")
                 last_error = e
-                import time
-                time.sleep(1 * (attempt + 1))  # Exponential backoff
+                if attempt + 1 < max_attempts:
+                    time.sleep(retry_delay(e, attempt))
         
         logger.warning(f"LLM persona generation failed ({max_attempts} attempts): {last_error}, falling back to rule-based generation")
-        return self._generate_profile_rule_based(
-            entity_name, entity_type, entity_summary, entity_attributes
-        )
+        return {
+            **self._generate_profile_rule_based(
+                entity_name, entity_type, entity_summary, entity_attributes
+            ),
+            "generated_by": "rule_fallback",
+        }
     
     def _fix_truncated_json(self, content: str) -> str:
         """Repair truncated JSON (output cut off by the max_tokens limit)"""
@@ -941,18 +951,18 @@ Important:
                     if output_platform == "reddit":
                         # Reddit JSON format
                         profiles_data = [p.to_reddit_format() for p in existing_profiles]
-                        with open(realtime_output_path, 'w', encoding='utf-8') as f:
-                            json.dump(profiles_data, f, ensure_ascii=False, indent=2)
+                        write_json_atomic(realtime_output_path, profiles_data)
                     else:
                         # Twitter CSV format
                         import csv
                         profiles_data = [p.to_twitter_format() for p in existing_profiles]
                         if profiles_data:
                             fieldnames = list(profiles_data[0].keys())
-                            with open(realtime_output_path, 'w', encoding='utf-8', newline='') as f:
-                                writer = csv.DictWriter(f, fieldnames=fieldnames)
-                                writer.writeheader()
-                                writer.writerows(profiles_data)
+                            buffer = io.StringIO()
+                            writer = csv.DictWriter(buffer, fieldnames=fieldnames)
+                            writer.writeheader()
+                            writer.writerows(profiles_data)
+                            write_text_atomic(realtime_output_path, buffer.getvalue(), newline='')
                 except Exception as e:
                     logger.warning(f"Failed to save profiles in real time: {e}")
         
@@ -987,6 +997,7 @@ Important:
                     persona=entity.summary or f"A participant in social discussions.",
                     source_entity_uuid=entity.uuid,
                     source_entity_type=entity_type,
+                    generated_by="rule_fallback",
                 )
                 return idx, fallback_profile, str(e)
         
@@ -1043,6 +1054,7 @@ Important:
                         persona=entity.summary or "A participant in social discussions.",
                         source_entity_uuid=entity.uuid,
                         source_entity_type=entity_type,
+                        generated_by="rule_fallback",
                     )
                     # Write to the file in real time (even for a fallback persona)
                     save_profiles_realtime()
@@ -1128,7 +1140,7 @@ Important:
         if not file_path.endswith('.csv'):
             file_path = file_path.replace('.json', '.csv')
         
-        with open(file_path, 'w', newline='', encoding='utf-8') as f:
+        with io.StringIO() as f:
             writer = csv.writer(f)
             
             # Write the header required by OASIS
@@ -1155,6 +1167,8 @@ Important:
                     description             # description: short bio (external display)
                 ]
                 writer.writerow(row)
+            
+            write_text_atomic(file_path, f.getvalue(), newline='')
         
         logger.info(f"Saved {len(profiles)} Twitter profiles to {file_path} (OASIS CSV format)")
     
@@ -1224,11 +1238,12 @@ Important:
                 item["profession"] = profile.profession
             if profile.interested_topics:
                 item["interested_topics"] = profile.interested_topics
+            if profile.generated_by:
+                item["generated_by"] = profile.generated_by
             
             data.append(item)
         
-        with open(file_path, 'w', encoding='utf-8') as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
+        write_json_atomic(file_path, data)
         
         logger.info(f"Saved {len(profiles)} Reddit profiles to {file_path} (JSON format, including the user_id field)")
     

@@ -23,6 +23,7 @@ from ..config import Config
 from ..utils.llm_client import LLMClient
 from ..utils.logger import get_logger
 from ..utils.ids import InvalidIdError, safe_id_path
+from ..utils.atomic_write import write_json_atomic, write_text_atomic
 from ..utils.errors import safe_error_message, sanitize_text
 from ..utils.locale import get_language_instruction, t
 from .zep_tools import (
@@ -2186,8 +2187,7 @@ class ReportManager:
         """
         cls._ensure_report_folder(report_id)
         
-        with open(cls._get_outline_path(report_id), 'w', encoding='utf-8') as f:
-            json.dump(outline.to_dict(), f, ensure_ascii=False, indent=2)
+        write_json_atomic(cls._get_outline_path(report_id), outline.to_dict())
         
         logger.info(t('report.outlineSaved', reportId=report_id))
     
@@ -2222,8 +2222,7 @@ class ReportManager:
         # Save the file
         file_suffix = f"section_{section_index:02d}.md"
         file_path = os.path.join(cls._get_report_folder(report_id), file_suffix)
-        with open(file_path, 'w', encoding='utf-8') as f:
-            f.write(md_content)
+        write_text_atomic(file_path, md_content)
 
         logger.info(t('report.sectionFileSaved', reportId=report_id, fileSuffix=file_suffix))
         return file_path
@@ -2322,8 +2321,7 @@ class ReportManager:
             "updated_at": datetime.now().isoformat()
         }
         
-        with open(cls._get_progress_path(report_id), 'w', encoding='utf-8') as f:
-            json.dump(progress_data, f, ensure_ascii=False, indent=2)
+        write_json_atomic(cls._get_progress_path(report_id), progress_data)
     
     @classmethod
     def get_progress(cls, report_id: str) -> Optional[Dict[str, Any]]:
@@ -2391,8 +2389,7 @@ class ReportManager:
         
         # Save the complete report
         full_path = cls._get_report_markdown_path(report_id)
-        with open(full_path, 'w', encoding='utf-8') as f:
-            f.write(md_content)
+        write_text_atomic(full_path, md_content)
         
         logger.info(t('report.fullReportAssembled', reportId=report_id))
         return md_content
@@ -2529,8 +2526,7 @@ class ReportManager:
         cls._ensure_report_folder(report.report_id)
         
         # Save the metadata JSON
-        with open(cls._get_report_path(report.report_id), 'w', encoding='utf-8') as f:
-            json.dump(report.to_dict(), f, ensure_ascii=False, indent=2)
+        write_json_atomic(cls._get_report_path(report.report_id), report.to_dict())
         
         # Save the outline
         if report.outline:
@@ -2538,13 +2534,21 @@ class ReportManager:
         
         # Save the complete Markdown report
         if report.markdown_content:
-            with open(cls._get_report_markdown_path(report.report_id), 'w', encoding='utf-8') as f:
-                f.write(report.markdown_content)
+            write_text_atomic(cls._get_report_markdown_path(report.report_id), report.markdown_content)
         
         logger.info(t('report.reportSaved', reportId=report.report_id))
     
     @classmethod
     def get_report(cls, report_id: str) -> Optional[Report]:
+        """Get a report; unreadable files count as missing"""
+        try:
+            return cls._read_report(report_id)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            logger.error("Unreadable report: %s", report_id)
+            return None
+    
+    @classmethod
+    def _read_report(cls, report_id: str) -> Optional[Report]:
         """Get a report"""
         try:
             path = cls._get_report_path(report_id)
@@ -2601,24 +2605,9 @@ class ReportManager:
     
     @classmethod
     def get_report_by_simulation(cls, simulation_id: str) -> Optional[Report]:
-        """Get a report by simulation ID"""
-        cls._ensure_reports_dir()
-        
-        for item in os.listdir(cls.REPORTS_DIR):
-            item_path = os.path.join(cls.REPORTS_DIR, item)
-            # New format: folder
-            if os.path.isdir(item_path):
-                report = cls.get_report(item)
-                if report and report.simulation_id == simulation_id:
-                    return report
-            # Legacy format: JSON file
-            elif item.endswith('.json'):
-                report_id = item[:-5]
-                report = cls.get_report(report_id)
-                if report and report.simulation_id == simulation_id:
-                    return report
-        
-        return None
+        """Get the latest report (by created_at) of a simulation"""
+        reports = cls.list_reports(simulation_id=simulation_id, limit=1)
+        return reports[0] if reports else None
     
     @classmethod
     def list_reports(cls, simulation_id: Optional[str] = None, limit: int = 50) -> List[Report]:

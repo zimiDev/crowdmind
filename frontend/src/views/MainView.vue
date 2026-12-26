@@ -84,6 +84,7 @@ import GraphPanel from '../components/GraphPanel.vue'
 import Step1GraphBuild from '../components/Step1GraphBuild.vue'
 import Step2EnvSetup from '../components/Step2EnvSetup.vue'
 import { generateOntology, getProject, buildGraph, getTaskStatus, getGraphData } from '../api/graph'
+import { createPollGuard } from '../utils/pollGuard'
 import { getPendingUpload, clearPendingUpload } from '../store/pendingUpload'
 import LanguageSwitcher from '../components/LanguageSwitcher.vue'
 
@@ -327,7 +328,10 @@ const fetchGraphData = async () => {
   }
 }
 
+let taskGuard = createPollGuard()
+
 const startPollingTask = (taskId) => {
+  taskGuard = createPollGuard()
   pollTaskStatus(taskId)
   pollTimer = setInterval(() => pollTaskStatus(taskId), 2000)
 }
@@ -335,6 +339,7 @@ const startPollingTask = (taskId) => {
 const pollTaskStatus = async (taskId) => {
   try {
     const res = await getTaskStatus(taskId)
+    taskGuard.ok()
     if (res.success) {
       const task = res.data
       
@@ -365,6 +370,12 @@ const pollTaskStatus = async (taskId) => {
     }
   } catch (e) {
     console.error(e)
+    if (taskGuard.failed(e)) {
+      stopPolling()
+      stopGraphPolling()
+      error.value = e.message
+      addLog(`Stopped tracking the graph build task: ${e.message}`)
+    }
   }
 }
 

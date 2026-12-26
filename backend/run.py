@@ -20,6 +20,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from app import create_app
 from app.config import Config
+from app.runtime import reloader_enabled
 
 
 def main():
@@ -42,7 +43,10 @@ def main():
     debug = Config.DEBUG
     
     # Start the server
-    app.run(host=host, port=port, debug=debug, threaded=True)
+    # The reloader restarts the server (and so ends simulations); opt in with
+    # FLASK_USE_RELOADER=true.
+    app.run(host=host, port=port, debug=debug, threaded=True,
+            use_reloader=reloader_enabled())
 
 
 if __name__ == '__main__':

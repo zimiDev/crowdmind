@@ -13,6 +13,7 @@ from flask import Flask, request
 from .security import configure_security
 
 from .config import Config
+from .runtime import is_reloader_parent
 from .utils.logger import setup_logger, get_logger
 
 
@@ -47,6 +48,11 @@ def create_app(config_class=Config):
     SimulationRunner.register_cleanup()
     if should_log_startup:
         logger.info("Simulation process cleanup function registered")
+    
+    # Close out whatever a previous backend process left "in progress"
+    if not is_reloader_parent():
+        from .services.reconcile import reconcile_on_startup
+        reconcile_on_startup()
     
     # Request logging middleware
     @app.before_request

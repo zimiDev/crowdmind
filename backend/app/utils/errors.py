@@ -1,8 +1,10 @@
 """Client-safe error reporting. Full details go to the server log only."""
 
 import re
+import sys
 
 from flask import g, has_app_context, jsonify
+from werkzeug.exceptions import HTTPException
 
 from .llm_client import LLMResponseError
 from .logger import get_logger
@@ -43,7 +45,13 @@ def mark_public_error():
 
 
 def internal_error_response():
-    """Log the active exception and return a generic 500."""
+    """Log the active exception and return a generic 500.
 
+    Werkzeug HTTP errors raised inside a handler keep their own status.
+    """
+
+    error = sys.exc_info()[1]
+    if isinstance(error, HTTPException) and error.code and error.code < 500:
+        return jsonify({"success": False, "error": error.description}), error.code
     logger.exception("Request failed")
     return jsonify({"success": False, "error": INTERNAL_ERROR}), 500

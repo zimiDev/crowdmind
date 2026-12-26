@@ -23,6 +23,9 @@ from ..config import Config
 from ..utils.logger import get_logger
 from ..utils.ids import InvalidIdError, safe_id_path
 from ..utils.errors import safe_error_message, sanitize_text
+from ..utils.atomic_write import write_json_atomic
+from ..utils.process import is_simulation_process, pid_alive, terminate_orphan
+from ..runtime import is_reloader_parent
 from ..utils.locale import get_locale, set_locale
 from ..utils.zep import (
     ZEP_HTTP_REQUEST_TIMEOUT_SECONDS,
@@ -45,7 +48,6 @@ class RunnerStatus(str, Enum):
     IDLE = "idle"
     STARTING = "starting"
     RUNNING = "running"
-    PAUSED = "paused"
     STOPPING = "stopping"
     STOPPED = "stopped"
     COMPLETED = "completed"
@@ -54,6 +56,17 @@ class RunnerStatus(str, Enum):
 
 class SimulationStopPending(TimeoutError):
     """The monitor still owns a bounded graph-ingestion finalization."""
+
+
+class SimulationNotFound(ValueError):
+    """No run state exists for the simulation."""
+
+
+ACTIVE_RUNNER_STATUSES = frozenset({
+    RunnerStatus.STARTING,
+    RunnerStatus.RUNNING,
+    RunnerStatus.STOPPING,
+})
 
 
 @dataclass
@@ -140,6 +153,9 @@ class SimulationRunState:
     # Per-round summaries
     rounds: List[RoundSummary] = field(default_factory=list)
     
+    # Platforms requested at start; all must finish for COMPLETED
+    expected_platforms: List[str] = field(default_factory=list)
+    
     # Recent actions (for real-time display in the frontend)
     recent_actions: List[AgentAction] = field(default_factory=list)
     max_recent_actions: int = 50
@@ -194,6 +210,7 @@ class SimulationRunState:
             "completed_at": self.completed_at,
             "error": self.error,
             "process_pid": self.process_pid,
+            "expected_platforms": self.expected_platforms,
         }
     
     def to_detail_dict(self) -> Dict[str, Any]:
@@ -240,6 +257,7 @@ class SimulationRunner:
     _finalization_locks: Dict[str, threading.Lock] = {}
     _finalization_locks_guard = threading.Lock()
     _manual_stop_requests: set[str] = set()
+    _save_locks: Dict[str, threading.Lock] = {}
 
     @classmethod
     def _finalization_lock(cls, simulation_id: str) -> threading.Lock:
@@ -337,6 +355,7 @@ class SimulationRunner:
                 completed_at=data.get("completed_at"),
                 error=data.get("error"),
                 process_pid=data.get("process_pid"),
+                expected_platforms=data.get("expected_platforms") or [],
             )
             
             # Load recent actions
@@ -366,12 +385,128 @@ class SimulationRunner:
         os.makedirs(sim_dir, exist_ok=True)
         state_file = os.path.join(sim_dir, "run_state.json")
         
-        data = state.to_detail_dict()
+        # Not the finalization lock: callers usually hold that one already.
+        with cls._finalization_locks_guard:
+            save_lock = cls._save_locks.setdefault(state.simulation_id, threading.Lock())
+        with save_lock:
+            write_json_atomic(state_file, state.to_detail_dict())
+            cls._run_states[state.simulation_id] = state
+    
+    @classmethod
+    def retire_process(cls, simulation_id: str) -> None:
+        """
+        End the process left over from a finished run (kept alive for
+        interviews, or orphaned by a backend restart) before a new run.
         
-        with open(state_file, 'w', encoding='utf-8') as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
+        The process is unpublished first, so its monitor stops saving state.
+        """
+        with cls._finalization_lock(simulation_id):
+            state = cls.get_run_state(simulation_id)
+            if state is not None and state.runner_status in ACTIVE_RUNNER_STATUSES:
+                raise ValueError(f"Simulation is already running or finishing: {simulation_id}")
+            process = cls._processes.pop(simulation_id, None)
+            monitor = cls._monitor_threads.pop(simulation_id, None)
         
-        cls._run_states[state.simulation_id] = state
+        if process is not None and process.poll() is None:
+            try:
+                cls._terminate_process(process, simulation_id)
+            except ProcessLookupError:
+                pass
+        elif process is None and state is not None and is_simulation_process(
+            state.process_pid, simulation_id
+        ):
+            if not terminate_orphan(state.process_pid):
+                raise RuntimeError("The previous simulation process could not be stopped")
+        
+        if (
+            monitor is not None
+            and monitor is not threading.current_thread()
+            and monitor.is_alive()
+        ):
+            monitor.join(timeout=15)
+        cls._action_queues.pop(simulation_id, None)
+        cls._close_log_handles(simulation_id)
+    
+    @classmethod
+    def _close_log_handles(cls, simulation_id: str) -> None:
+        for file_map in (cls._stdout_files, cls._stderr_files):
+            file_handle = file_map.pop(simulation_id, None)
+            if file_handle:
+                try:
+                    file_handle.close()
+                except Exception:
+                    pass
+    
+    @classmethod
+    def _clear_ipc_files(cls, sim_dir: str) -> None:
+        """Commands and responses of an earlier run must not leak into a new one."""
+        status_file = os.path.join(sim_dir, "env_status.json")
+        stale = [status_file]
+        for name in ("ipc_commands", "ipc_responses"):
+            directory = os.path.join(sim_dir, name)
+            if os.path.isdir(directory):
+                stale.extend(os.path.join(directory, f) for f in os.listdir(directory))
+        for path in stale:
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+    
+    @classmethod
+    def has_run_results(cls, simulation_id: str) -> bool:
+        """True when a previous run left action logs that a new one would mix with."""
+        for platform in ("twitter", "reddit"):
+            path = safe_id_path(cls.RUN_STATE_DIR, simulation_id, platform, "actions.jsonl")
+            if os.path.isfile(path) and os.path.getsize(path) > 0:
+                return True
+        return False
+    
+    @classmethod
+    def reconcile_stale(cls, simulation_id: str) -> Optional[SimulationRunState]:
+        """
+        Close a run that claims to be active although nothing runs it: the
+        recorded PID is dead and this backend holds no process or monitor.
+        """
+        with cls._finalization_lock(simulation_id):
+            state = cls.get_run_state(simulation_id)
+            pid = getattr(state, "process_pid", None)
+            monitor = cls._monitor_threads.get(simulation_id)
+            if (
+                state is None
+                or state.runner_status not in ACTIVE_RUNNER_STATUSES
+                or not pid
+                or simulation_id in cls._processes
+                or (monitor is not None and monitor.is_alive())
+                or ZepGraphMemoryManager.get_updater(simulation_id) is not None
+                or pid_alive(pid)
+            ):
+                return state
+            cls.close_interrupted_run(state)
+            return state
+    
+    @classmethod
+    def close_interrupted_run(cls, state: SimulationRunState, terminated: bool = False) -> None:
+        """Publish a terminal status for a run this backend no longer supervises."""
+        if terminated:
+            status = RunnerStatus.STOPPED
+            error = "Backend restarted during the run; the simulation process was terminated"
+        elif state.completed_at:
+            status = (
+                RunnerStatus.STOPPED
+                if state.runner_status == RunnerStatus.STOPPING
+                else RunnerStatus.COMPLETED
+            )
+            error = None
+        else:
+            status = RunnerStatus.FAILED
+            error = "Backend restarted during the run"
+        state.runner_status = status
+        state.error = error
+        state.twitter_running = False
+        state.reddit_running = False
+        state.completed_at = state.completed_at or datetime.now().isoformat()
+        cls._save_run_state(state)
+        cls._sync_simulation_status(state.simulation_id, status, error)
     
     @classmethod
     def start_simulation(
@@ -426,6 +561,13 @@ class SimulationRunner:
             started_at=datetime.now().isoformat(),
         )
         
+        state.expected_platforms = (
+            [platform] if platform in ("twitter", "reddit") else ["twitter", "reddit"]
+        )
+        
+        # A finished run may still own a live process (interview mode).
+        cls.retire_process(simulation_id)
+        
         # Atomically claim this simulation ID. The expensive updater/process
         # startup happens after releasing the lock, while the persisted
         # STARTING state makes every concurrent start fail closed.
@@ -434,8 +576,7 @@ class SimulationRunner:
             active_statuses = {
                 RunnerStatus.STARTING,
                 RunnerStatus.RUNNING,
-                RunnerStatus.PAUSED,
-                RunnerStatus.STOPPING,
+                    RunnerStatus.STOPPING,
             }
             if (
                 existing and existing.runner_status in active_statuses
@@ -469,17 +610,10 @@ class SimulationRunner:
         else:
             cls._graph_memory_enabled[simulation_id] = False
         
-        # Decide which script to run (scripts are in backend/scripts/)
-        if platform == "twitter":
-            script_name = "run_twitter_simulation.py"
-            state.twitter_running = True
-        elif platform == "reddit":
-            script_name = "run_reddit_simulation.py"
-            state.reddit_running = True
-        else:
-            script_name = "run_parallel_simulation.py"
-            state.twitter_running = True
-            state.reddit_running = True
+        # One script handles every platform selection (scripts are in backend/scripts/)
+        script_name = "run_parallel_simulation.py"
+        state.twitter_running = "twitter" in state.expected_platforms
+        state.reddit_running = "reddit" in state.expected_platforms
         
         script_path = os.path.join(cls.SCRIPTS_DIR, script_name)
         
@@ -528,10 +662,17 @@ class SimulationRunner:
                 script_path,
                 "--config", config_path,  # Use the full config file path
             ]
+            if platform in ("twitter", "reddit"):
+                cmd.append(f"--{platform}-only")
             
             # If a max round count was given, add it to the command line arguments
             if max_rounds is not None and max_rounds > 0:
                 cmd.extend(["--max-rounds", str(max_rounds)])
+            
+            # A stop requested while the updater was being created wins
+            if cls._start_cancelled(state):
+                return cls._abort_start(state)
+            cls._clear_ipc_files(sim_dir)
             
             # Create the main log file so a full stdout/stderr pipe buffer cannot block the process
             main_log_path = os.path.join(sim_dir, "simulation.log")
@@ -570,6 +711,10 @@ class SimulationRunner:
             # The monitor is registered before start; if it exits immediately,
             # it waits on the same lock until RUNNING is fully visible.
             with cls._finalization_lock(simulation_id):
+                if cls._start_cancelled(state):
+                    cls._terminate_process(process, simulation_id)
+                    main_log_file.close()
+                    return cls._abort_start(state, locked=True)
                 cls._stdout_files[simulation_id] = main_log_file
                 cls._stderr_files[simulation_id] = None
                 state.process_pid = process.pid
@@ -630,6 +775,42 @@ class SimulationRunner:
         return state
     
     @staticmethod
+    def _start_cancelled(state: SimulationRunState) -> bool:
+        return state.runner_status != RunnerStatus.STARTING
+    
+    @classmethod
+    def _abort_start(cls, state: SimulationRunState, locked: bool = False) -> SimulationRunState:
+        """Finish a start that was stopped before its process was published."""
+        simulation_id = state.simulation_id
+        status, error = RunnerStatus.STOPPED, None
+        if cls._graph_memory_enabled.get(simulation_id, False):
+            try:
+                ZepGraphMemoryManager.stop_updater(simulation_id)
+                cls._graph_memory_enabled.pop(simulation_id, None)
+            except Exception as cleanup_error:
+                logger.error(f"Zep graph write cleanup failed: {cleanup_error}")
+                status, error = RunnerStatus.FAILED, "Zep graph write cleanup failed"
+        cls._action_queues.pop(simulation_id, None)
+        
+        def publish():
+            state.runner_status = status
+            state.error = error
+            state.twitter_running = False
+            state.reddit_running = False
+            state.completed_at = datetime.now().isoformat()
+            cls._save_run_state(state)
+            cls._sync_simulation_status(simulation_id, status, error)
+            cls._manual_stop_requests.discard(simulation_id)
+        
+        if locked:
+            publish()
+        else:
+            with cls._finalization_lock(simulation_id):
+                publish()
+        logger.info(f"Simulation start cancelled: {simulation_id}")
+        return state
+    
+    @staticmethod
     def _summarize_exit(exit_code, log_tail: str) -> str:
         """Exit code plus the exception type only; the log stays on the server."""
         names = re.findall(
@@ -659,6 +840,8 @@ class SimulationRunner:
         
         monitor_error: Exception | None = None
         exit_code: int | None = None
+        # Set once a newer run replaced this process: never touch state again
+        detached = False
         try:
             while process.poll() is None:  # Process still running
                 # Read the Twitter action log
@@ -674,7 +857,11 @@ class SimulationRunner:
                     )
                 
                 # Update status
-                cls._save_run_state(state)
+                with cls._finalization_lock(simulation_id):
+                    if cls._processes.get(simulation_id) is not process:
+                        detached = True
+                        return
+                    cls._save_run_state(state)
 
                 # The process stays alive after the last round (command-waiting
                 # mode, for interviews), so it may never exit on its own.
@@ -685,6 +872,16 @@ class SimulationRunner:
                 ):
                     cls._publish_completion_while_alive(simulation_id, state)
                     state = cls.get_run_state(simulation_id) or state
+                    if state.runner_status not in ACTIVE_RUNNER_STATUSES:
+                        # Nothing left to watch. The process stays registered
+                        # so interviews, restarts and shutdown can reach it.
+                        detached = True
+                        with cls._finalization_lock(simulation_id):
+                            if cls._processes.get(simulation_id) is process:
+                                cls._monitor_threads.pop(simulation_id, None)
+                                cls._action_queues.pop(simulation_id, None)
+                                cls._close_log_handles(simulation_id)
+                        return
 
                 time.sleep(2)
             
@@ -701,105 +898,129 @@ class SimulationRunner:
             monitor_error = e
         
         finally:
-            # Manual stop and natural completion can observe the same process
-            # exit. Serialize terminal state and updater drain so only one path
-            # owns the final result.
-            with cls._finalization_lock(simulation_id):
-                latest_state = cls.get_run_state(simulation_id)
-                if latest_state is not None:
-                    state = latest_state
+            if not detached and cls._processes.get(simulation_id) is process:
+                cls._finalize_exit(
+                    simulation_id, state, sim_dir, exit_code, monitor_error
+                )
+    
+    @classmethod
+    def _finalize_exit(cls, simulation_id, state, sim_dir, exit_code, monitor_error):
+        """Publish the terminal state after the process has exited."""
+        # Manual stop and natural completion can observe the same process
+        # exit. Serialize terminal state and updater drain so only one path
+        # owns the final result.
+        with cls._finalization_lock(simulation_id):
+            latest_state = cls.get_run_state(simulation_id)
+            if latest_state is not None:
+                state = latest_state
 
-                if state.runner_status not in {
-                    RunnerStatus.STOPPED,
-                    RunnerStatus.FAILED,
-                    # Already published by _publish_completion_while_alive
-                    RunnerStatus.COMPLETED,
-                }:
-                    manual_stop = simulation_id in cls._manual_stop_requests
-                    desired_status = (
-                        RunnerStatus.STOPPED
-                        if manual_stop
-                        else RunnerStatus.COMPLETED
+            if state.runner_status not in {
+                RunnerStatus.STOPPED,
+                RunnerStatus.FAILED,
+                # Already published by _publish_completion_while_alive
+                RunnerStatus.COMPLETED,
+            }:
+                manual_stop = simulation_id in cls._manual_stop_requests
+                desired_status = (
+                    RunnerStatus.STOPPED
+                    if manual_stop
+                    else RunnerStatus.COMPLETED
+                )
+                error_message = None
+                if not manual_stop and monitor_error is not None:
+                    desired_status = RunnerStatus.FAILED
+                    error_message = safe_error_message(monitor_error, "Simulation monitor failed")
+                elif (
+                    not manual_stop
+                    and exit_code == 0
+                    and state.expected_platforms
+                    and not cls._check_all_platforms_completed(state)
+                ):
+                    desired_status = RunnerStatus.FAILED
+                    missing = [
+                        name for name in state.expected_platforms
+                        if not getattr(state, f"{name}_completed")
+                    ]
+                    error_message = (
+                        "Partial run: these platforms did not finish: "
+                        + ", ".join(missing)
+                        + "; see server logs"
                     )
-                    error_message = None
-                    if not manual_stop and monitor_error is not None:
-                        desired_status = RunnerStatus.FAILED
-                        error_message = safe_error_message(monitor_error, "Simulation monitor failed")
-                    elif not manual_stop and exit_code != 0:
-                        desired_status = RunnerStatus.FAILED
-                        main_log_path = os.path.join(sim_dir, "simulation.log")
-                        error_info = ""
-                        try:
-                            if os.path.exists(main_log_path):
-                                with open(main_log_path, 'r', encoding='utf-8') as f:
-                                    error_info = f.read()[-2000:]
-                        except Exception:
-                            pass
-                        logger.error(
-                            "Simulation %s exited with code %s; log tail:\n%s",
-                            simulation_id, exit_code, error_info,
-                        )
-                        error_message = cls._summarize_exit(exit_code, error_info)
+                elif not manual_stop and exit_code != 0:
+                    desired_status = RunnerStatus.FAILED
+                    main_log_path = os.path.join(sim_dir, "simulation.log")
+                    error_info = ""
+                    try:
+                        if os.path.exists(main_log_path):
+                            with open(main_log_path, 'r', encoding='utf-8') as f:
+                                error_info = f.read()[-2000:]
+                    except Exception:
+                        pass
+                    logger.error(
+                        "Simulation %s exited with code %s; log tail:\n%s",
+                        simulation_id, exit_code, error_info,
+                    )
+                    error_message = cls._summarize_exit(exit_code, error_info)
 
-                    state.twitter_running = False
-                    state.reddit_running = False
+                state.twitter_running = False
+                state.reddit_running = False
 
-                    if cls._graph_memory_enabled.get(simulation_id, False):
-                        # STOPPING is a non-terminal ingestion barrier. The UI
-                        # and report API must not observe COMPLETED until every
-                        # accepted episode is processed by Zep Cloud.
-                        state.runner_status = RunnerStatus.STOPPING
-                        cls._save_run_state(state)
-                        cls._sync_simulation_status(
-                            simulation_id,
-                            RunnerStatus.STOPPING,
-                        )
-                        try:
-                            ZepGraphMemoryManager.stop_updater(simulation_id)
-                            cls._graph_memory_enabled.pop(simulation_id, None)
-                            logger.info(
-                                "Graph memory update stopped: simulation_id=%s",
-                                simulation_id,
-                            )
-                        except Exception as error:
-                            logger.error(f"Failed to stop graph memory updater: {error}")
-                            desired_status = RunnerStatus.FAILED
-                            error_message = safe_error_message(error, "Zep graph write did not fully complete")
-
-                    state.runner_status = desired_status
-                    state.error = error_message
-                    state.completed_at = datetime.now().isoformat()
+                if cls._graph_memory_enabled.get(simulation_id, False):
+                    # STOPPING is a non-terminal ingestion barrier. The UI
+                    # and report API must not observe COMPLETED until every
+                    # accepted episode is processed by Zep Cloud.
+                    state.runner_status = RunnerStatus.STOPPING
                     cls._save_run_state(state)
                     cls._sync_simulation_status(
                         simulation_id,
-                        desired_status,
-                        error_message,
+                        RunnerStatus.STOPPING,
                     )
-                    if desired_status == RunnerStatus.COMPLETED:
-                        logger.info(f"Simulation completed: {simulation_id}")
-                    else:
-                        logger.error(f"Simulation failed: {simulation_id}, error={state.error}")
-                cls._manual_stop_requests.discard(simulation_id)
-            
-            # Clean up process resources
-            cls._processes.pop(simulation_id, None)
-            cls._action_queues.pop(simulation_id, None)
-            cls._monitor_threads.pop(simulation_id, None)
-            
-            # Close log file handles
-            if simulation_id in cls._stdout_files:
-                try:
-                    cls._stdout_files[simulation_id].close()
-                except Exception:
-                    pass
-                cls._stdout_files.pop(simulation_id, None)
-            if simulation_id in cls._stderr_files and cls._stderr_files[simulation_id]:
-                try:
-                    cls._stderr_files[simulation_id].close()
-                except Exception:
-                    pass
-                cls._stderr_files.pop(simulation_id, None)
-    
+                    try:
+                        ZepGraphMemoryManager.stop_updater(simulation_id)
+                        cls._graph_memory_enabled.pop(simulation_id, None)
+                        logger.info(
+                            "Graph memory update stopped: simulation_id=%s",
+                            simulation_id,
+                        )
+                    except Exception as error:
+                        logger.error(f"Failed to stop graph memory updater: {error}")
+                        desired_status = RunnerStatus.FAILED
+                        error_message = safe_error_message(error, "Zep graph write did not fully complete")
+
+                state.runner_status = desired_status
+                state.error = error_message
+                state.completed_at = datetime.now().isoformat()
+                cls._save_run_state(state)
+                cls._sync_simulation_status(
+                    simulation_id,
+                    desired_status,
+                    error_message,
+                )
+                if desired_status == RunnerStatus.COMPLETED:
+                    logger.info(f"Simulation completed: {simulation_id}")
+                else:
+                    logger.error(f"Simulation failed: {simulation_id}, error={state.error}")
+            cls._manual_stop_requests.discard(simulation_id)
+        
+        # Clean up process resources
+        cls._processes.pop(simulation_id, None)
+        cls._action_queues.pop(simulation_id, None)
+        cls._monitor_threads.pop(simulation_id, None)
+        
+        # Close log file handles
+        if simulation_id in cls._stdout_files:
+            try:
+                cls._stdout_files[simulation_id].close()
+            except Exception:
+                pass
+            cls._stdout_files.pop(simulation_id, None)
+        if simulation_id in cls._stderr_files and cls._stderr_files[simulation_id]:
+            try:
+                cls._stderr_files[simulation_id].close()
+            except Exception:
+                pass
+            cls._stderr_files.pop(simulation_id, None)
+
     @classmethod
     def _read_action_log(
         cls, 
@@ -827,10 +1048,14 @@ class SimulationRunner:
             graph_updater = ZepGraphMemoryManager.get_updater(state.simulation_id)
         
         try:
-            with open(log_path, 'r', encoding='utf-8') as f:
+            with open(log_path, 'rb') as f:
                 f.seek(position)
-                for line in f:
-                    line = line.strip()
+                while True:
+                    raw = f.readline()
+                    if not raw.endswith(b"\n"):
+                        break  # still being written; read it whole next time
+                    position += len(raw)
+                    line = raw.decode('utf-8', errors='replace').strip()
                     if line:
                         try:
                             action_data = json.loads(line)
@@ -910,7 +1135,7 @@ class SimulationRunner:
                             
                         except json.JSONDecodeError:
                             pass
-                return f.tell()
+                return position
         except Exception as e:
             logger.warning(f"Failed to read action log: {log_path}, error={e}")
             return position
@@ -965,11 +1190,17 @@ class SimulationRunner:
         """
         Check whether all enabled platforms have completed the simulation
         
-        A platform is considered enabled if its actions.jsonl file exists
+        Enabled platforms are those requested at start. For run states saved
+        before that was recorded: those whose actions.jsonl exists.
         
         Returns:
             True if all enabled platforms have completed
         """
+        if state.expected_platforms:
+            return all(
+                getattr(state, f"{name}_completed") for name in state.expected_platforms
+            )
+        
         sim_dir = safe_id_path(cls.RUN_STATE_DIR, state.simulation_id)
         twitter_log = os.path.join(sim_dir, "twitter", "actions.jsonl")
         reddit_log = os.path.join(sim_dir, "reddit", "actions.jsonl")
@@ -1049,7 +1280,7 @@ class SimulationRunner:
         with cls._finalization_lock(simulation_id):
             state = cls.get_run_state(simulation_id)
             if not state:
-                raise ValueError(f"Simulation does not exist: {simulation_id}")
+                raise SimulationNotFound(f"Simulation does not exist: {simulation_id}")
             if state.runner_status == RunnerStatus.STOPPED:
                 return state
 
@@ -1065,8 +1296,7 @@ class SimulationRunner:
                 state.runner_status not in [
                     RunnerStatus.STARTING,
                     RunnerStatus.RUNNING,
-                    RunnerStatus.PAUSED,
-                    RunnerStatus.STOPPING,
+                            RunnerStatus.STOPPING,
                 ]
                 and not retrying_finalization
             ):
@@ -1512,6 +1742,8 @@ class SimulationRunner:
                     except Exception as e:
                         errors.append(f"Failed to delete {dir_name}/actions.jsonl: {str(e)}")
         
+        cls._clear_ipc_files(sim_dir)
+        
         # Clear the in-memory run state
         if simulation_id in cls._run_states:
             del cls._run_states[simulation_id]
@@ -1587,7 +1819,7 @@ class SimulationRunner:
                         )
 
                 if (
-                    state.runner_status == RunnerStatus.COMPLETED
+                    state.runner_status not in ACTIVE_RUNNER_STATUSES
                     and updater is None
                 ):
                     # A completed simulation keeps its process alive only to
@@ -1614,8 +1846,7 @@ class SimulationRunner:
                     or state.runner_status in {
                         RunnerStatus.STARTING,
                         RunnerStatus.RUNNING,
-                        RunnerStatus.PAUSED,
-                        RunnerStatus.STOPPING,
+                                    RunnerStatus.STOPPING,
                     }
                 )
                 if needs_finalization:
@@ -1666,15 +1897,9 @@ class SimulationRunner:
         if _cleanup_registered:
             return
         
-        # In Flask debug mode, register cleanup only in the reloader child process (the one actually running the app)
-        # WERKZEUG_RUN_MAIN=true means this is the reloader child process
-        # Outside debug mode this variable is absent, and we still need to register
-        is_reloader_process = os.environ.get('WERKZEUG_RUN_MAIN') == 'true'
-        is_debug_mode = os.environ.get('FLASK_DEBUG') == '1' or os.environ.get('WERKZEUG_RUN_MAIN') is not None
-        
-        # In debug mode register only in the reloader child process; in non-debug mode always register
-        if is_debug_mode and not is_reloader_process:
-            _cleanup_registered = True  # Mark as registered so child processes do not try again
+        # The optional reloader's parent process runs no simulations
+        if is_reloader_parent():
+            _cleanup_registered = True
             return
         
         # Save the original signal handlers

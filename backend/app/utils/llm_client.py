@@ -88,6 +88,17 @@ def _contains_additional_json_container(content: str) -> bool:
     return False
 
 
+def create_openai_client(api_key: str, base_url: str, max_retries: Optional[int] = None) -> OpenAI:
+    """The single place LLM SDK clients are built (timeout and retry policy)."""
+
+    return OpenAI(
+        api_key=api_key,
+        base_url=base_url,
+        timeout=Config.LLM_TIMEOUT_SECONDS,
+        max_retries=Config.LLM_MAX_RETRIES if max_retries is None else max_retries,
+    )
+
+
 class LLMClient:
     """LLM client"""
     
@@ -104,12 +115,7 @@ class LLMClient:
         if not self.api_key:
             raise ValueError("LLM_API_KEY is not configured")
         
-        self.client = OpenAI(
-            api_key=self.api_key,
-            base_url=self.base_url,
-            timeout=Config.LLM_TIMEOUT_SECONDS,
-            max_retries=Config.LLM_MAX_RETRIES
-        )
+        self.client = create_openai_client(self.api_key, self.base_url)
 
     def _create_completion(
         self,

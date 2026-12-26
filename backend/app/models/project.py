@@ -13,6 +13,10 @@ from enum import Enum
 from dataclasses import dataclass, field, asdict
 from ..config import Config
 from ..utils.ids import InvalidIdError, safe_id_path
+from ..utils.atomic_write import write_json_atomic, write_text_atomic
+from ..utils.logger import get_logger
+
+logger = get_logger('socimorrow.project')
 
 
 class ProjectStatus(str, Enum):
@@ -177,8 +181,7 @@ class ProjectManager:
         project.updated_at = datetime.now().isoformat()
         meta_path = cls._get_project_meta_path(project.project_id)
         
-        with open(meta_path, 'w', encoding='utf-8') as f:
-            json.dump(project.to_dict(), f, ensure_ascii=False, indent=2)
+        write_json_atomic(meta_path, project.to_dict())
     
     @classmethod
     def get_project(cls, project_id: str) -> Optional[Project]:
@@ -199,10 +202,12 @@ class ProjectManager:
         if not os.path.exists(meta_path):
             return None
         
-        with open(meta_path, 'r', encoding='utf-8') as f:
-            data = json.load(f)
-        
-        return Project.from_dict(data)
+        try:
+            with open(meta_path, 'r', encoding='utf-8') as f:
+                return Project.from_dict(json.load(f))
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            logger.error("Unreadable project metadata: %s", project_id)
+            return None
     
     @classmethod
     def list_projects(cls, limit: Optional[int] = 50) -> List[Project]:
@@ -298,8 +303,7 @@ class ProjectManager:
     def save_extracted_text(cls, project_id: str, text: str) -> None:
         """Save the extracted text"""
         text_path = cls._get_project_text_path(project_id)
-        with open(text_path, 'w', encoding='utf-8') as f:
-            f.write(text)
+        write_text_atomic(text_path, text)
     
     @classmethod
     def get_extracted_text(cls, project_id: str) -> Optional[str]:
