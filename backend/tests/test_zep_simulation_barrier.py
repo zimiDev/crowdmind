@@ -44,11 +44,11 @@ def test_manual_stop_surfaces_graph_ingestion_failure(monkeypatch):
     SimulationRunner._graph_memory_enabled["sim-1"] = True
 
     try:
-        with pytest.raises(RuntimeError, match="ingestion incomplete"):
+        with pytest.raises(RuntimeError, match="did not fully complete"):
             SimulationRunner.stop_simulation("sim-1")
 
         assert state.runner_status == RunnerStatus.FAILED
-        assert "ingestion incomplete" in state.error
+        assert "did not fully complete" in state.error
         assert saved[-1] == RunnerStatus.FAILED
     finally:
         SimulationRunner._graph_memory_enabled.pop("sim-1", None)
@@ -475,7 +475,7 @@ def test_shutdown_drain_failure_remains_failed_and_retryable(monkeypatch):
     try:
         SimulationRunner.cleanup_all_simulations()
         assert state.runner_status == RunnerStatus.FAILED
-        assert "drain incomplete" in state.error
+        assert "did not fully complete" in state.error
         assert SimulationRunner._graph_memory_enabled[simulation_id] is True
         assert SimulationRunner._cleanup_done is False
     finally:

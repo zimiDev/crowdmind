@@ -16,6 +16,8 @@ from zep_cloud import NotFoundError
 
 from ..config import Config
 from ..utils.logger import get_logger
+from ..utils.ids import safe_id_path
+from ..utils.errors import safe_error_message, sanitize_text
 from ..utils.llm_client import LLMClient
 from ..utils.locale import t
 from ..utils.zep_paging import fetch_all_nodes, fetch_all_edges
@@ -1460,13 +1462,13 @@ Return the list of sub-questions in JSON format."""
         except ValueError as e:
             # Simulation environment not running
             logger.warning(t("console.interviewApiCallFailed", error=e))
-            result.summary = f"Interview failed: {str(e)}. The simulation environment may be closed; make sure the OASIS environment is running."
+            result.summary = f"Interview failed: {sanitize_text(e, 200)}. The simulation environment may be closed; make sure the OASIS environment is running."
             return result
         except Exception as e:
             logger.error(t("console.interviewApiCallException", error=e))
             import traceback
             logger.error(traceback.format_exc())
-            result.summary = f"An error occurred during the interview: {str(e)}"
+            result.summary = safe_error_message(e, "An error occurred during the interview")
             return result
         
         # Step 6: Generate the interview summary
@@ -1506,9 +1508,9 @@ Return the list of sub-questions in JSON format."""
         import csv
         
         # Build the persona file path
-        sim_dir = os.path.join(
-            os.path.dirname(__file__), 
-            f'../../uploads/simulations/{simulation_id}'
+        sim_dir = safe_id_path(
+            os.path.join(os.path.dirname(__file__), '../../uploads/simulations'),
+            simulation_id,
         )
         
         profiles = []

@@ -13,7 +13,9 @@ from dataclasses import dataclass
 from zep_cloud import BatchAddItem, EntityEdgeSourceTarget, NotFoundError
 
 from ..config import Config
+from ..utils.logger import get_logger
 from ..models.task import TaskManager, TaskStatus
+from ..utils.errors import safe_error_message
 from ..utils.zep_paging import fetch_all_nodes, fetch_all_edges
 from ..utils.ontology import (
     MAX_ONTOLOGY_TYPES,
@@ -29,6 +31,8 @@ from ..utils.zep import (
 )
 from .text_processor import TextProcessor
 from ..utils.locale import t, get_locale, set_locale
+
+logger = get_logger('socimorrow.graph_builder')
 
 
 @dataclass
@@ -211,9 +215,10 @@ class GraphBuilderService:
             })
             
         except Exception as e:
-            import traceback
-            error_msg = f"{str(e)}\n{traceback.format_exc()}"
-            self.task_manager.fail_task(task_id, error_msg)
+            logger.exception("Graph build worker failed: task_id=%s", task_id)
+            self.task_manager.fail_task(
+                task_id, safe_error_message(e, "Graph build failed")
+            )
     
     def create_graph(
         self,
@@ -493,7 +498,7 @@ class GraphBuilderService:
                 )
             except Exception as e:
                 if progress_callback:
-                    progress_callback(t('progress.batchFailed', batch=batch_num, error=str(e)), 0)
+                    progress_callback(t('progress.batchFailed', batch=batch_num, error=type(e).__name__), 0)
                 if is_retryable_zep_error(e):
                     recovered_items = self._reconcile_batch_item_count(
                         batch_id,

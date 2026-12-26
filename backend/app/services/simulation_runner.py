@@ -4,6 +4,7 @@ Runs simulations in the background and records each Agent's actions, with real-t
 """
 
 import os
+import re
 import sys
 import json
 import time
@@ -20,6 +21,8 @@ from queue import Queue
 
 from ..config import Config
 from ..utils.logger import get_logger
+from ..utils.ids import InvalidIdError, safe_id_path
+from ..utils.errors import safe_error_message, sanitize_text
 from ..utils.locale import get_locale, set_locale
 from ..utils.zep import (
     ZEP_HTTP_REQUEST_TIMEOUT_SECONDS,
@@ -300,7 +303,10 @@ class SimulationRunner:
     @classmethod
     def _load_run_state(cls, simulation_id: str) -> Optional[SimulationRunState]:
         """Load run state from file"""
-        state_file = os.path.join(cls.RUN_STATE_DIR, simulation_id, "run_state.json")
+        try:
+            state_file = safe_id_path(cls.RUN_STATE_DIR, simulation_id, "run_state.json")
+        except InvalidIdError:
+            return None
         if not os.path.exists(state_file):
             return None
         
@@ -356,7 +362,7 @@ class SimulationRunner:
     @classmethod
     def _save_run_state(cls, state: SimulationRunState):
         """Save run state to file"""
-        sim_dir = os.path.join(cls.RUN_STATE_DIR, state.simulation_id)
+        sim_dir = safe_id_path(cls.RUN_STATE_DIR, state.simulation_id)
         os.makedirs(sim_dir, exist_ok=True)
         state_file = os.path.join(sim_dir, "run_state.json")
         
@@ -390,7 +396,7 @@ class SimulationRunner:
             SimulationRunState
         """
         # Load simulation config
-        sim_dir = os.path.join(cls.RUN_STATE_DIR, simulation_id)
+        sim_dir = safe_id_path(cls.RUN_STATE_DIR, simulation_id)
         config_path = os.path.join(sim_dir, "simulation_config.json")
         
         if not os.path.exists(config_path):
@@ -450,7 +456,8 @@ class SimulationRunner:
                 logger.error(f"Failed to create graph memory updater: {e}")
                 cls._graph_memory_enabled[simulation_id] = False
                 state.runner_status = RunnerStatus.FAILED
-                state.error = f"Failed to initialize Zep graph updater: {e}"
+                logger.exception("Zep graph updater initialization failed")
+                state.error = safe_error_message(e, "Failed to initialize Zep graph updater")
                 with cls._finalization_lock(simulation_id):
                     cls._save_run_state(state)
                     cls._sync_simulation_status(
@@ -487,9 +494,11 @@ class SimulationRunner:
             state.runner_status = RunnerStatus.FAILED
             state.twitter_running = False
             state.reddit_running = False
-            state.error = f"Script does not exist: {script_path}"
+            logger.error(f"Script does not exist: {script_path}")
+            state.error = f"Script does not exist: {script_name}"
             if cleanup_error is not None:
-                state.error += f"; Zep graph write cleanup failed: {cleanup_error}"
+                logger.error(f"Zep graph write cleanup failed: {cleanup_error}")
+                state.error += "; Zep graph write cleanup failed"
             with cls._finalization_lock(simulation_id):
                 cls._save_run_state(state)
                 cls._sync_simulation_status(
@@ -582,7 +591,8 @@ class SimulationRunner:
                 try:
                     cls._terminate_process(process, simulation_id)
                 except Exception as error:
-                    cleanup_errors.append(f"Failed to terminate child process: {error}")
+                    logger.error(f"Failed to terminate child process: {error}")
+                    cleanup_errors.append("Failed to terminate child process")
             cls._processes.pop(simulation_id, None)
             cls._monitor_threads.pop(simulation_id, None)
             cls._action_queues.pop(simulation_id, None)
@@ -592,17 +602,20 @@ class SimulationRunner:
                 try:
                     main_log_file.close()
                 except Exception as error:
-                    cleanup_errors.append(f"Failed to close log: {error}")
+                    logger.error(f"Failed to close log: {error}")
+                    cleanup_errors.append("Failed to close log")
             if cls._graph_memory_enabled.get(simulation_id, False):
                 try:
                     ZepGraphMemoryManager.stop_updater(simulation_id)
                     cls._graph_memory_enabled.pop(simulation_id, None)
                 except Exception as error:
-                    cleanup_errors.append(f"Zep graph write cleanup failed: {error}")
+                    logger.error(f"Zep graph write cleanup failed: {error}")
+                    cleanup_errors.append("Zep graph write cleanup failed")
             state.runner_status = RunnerStatus.FAILED
             state.twitter_running = False
             state.reddit_running = False
-            state.error = str(e)
+            logger.exception("Failed to start simulation: %s", simulation_id)
+            state.error = safe_error_message(e, "Failed to start simulation")
             if cleanup_errors:
                 state.error += "; " + "; ".join(cleanup_errors)
             with cls._finalization_lock(simulation_id):
@@ -616,11 +629,20 @@ class SimulationRunner:
         
         return state
     
+    @staticmethod
+    def _summarize_exit(exit_code, log_tail: str) -> str:
+        """Exit code plus the exception type only; the log stays on the server."""
+        names = re.findall(
+            r"^(?:\w+\.)*(\w*(?:Error|Exception|Interrupt))\b", log_tail or "", re.MULTILINE
+        )
+        kind = f" ({names[-1]})" if names else ""
+        return f"Process exit code: {exit_code}{kind}; see server logs"
+
     @classmethod
     def _monitor_simulation(cls, simulation_id: str, locale: str = 'en'):
         """Monitor the simulation process and parse action logs"""
         set_locale(locale)
-        sim_dir = os.path.join(cls.RUN_STATE_DIR, simulation_id)
+        sim_dir = safe_id_path(cls.RUN_STATE_DIR, simulation_id)
         
         # New log structure: per-platform action logs
         twitter_actions_log = os.path.join(sim_dir, "twitter", "actions.jsonl")
@@ -675,7 +697,7 @@ class SimulationRunner:
             exit_code = process.returncode
             
         except Exception as e:
-            logger.error(f"Monitor thread error: {simulation_id}, error={str(e)}")
+            logger.exception(f"Monitor thread error: {simulation_id}")
             monitor_error = e
         
         finally:
@@ -702,7 +724,7 @@ class SimulationRunner:
                     error_message = None
                     if not manual_stop and monitor_error is not None:
                         desired_status = RunnerStatus.FAILED
-                        error_message = str(monitor_error)
+                        error_message = safe_error_message(monitor_error, "Simulation monitor failed")
                     elif not manual_stop and exit_code != 0:
                         desired_status = RunnerStatus.FAILED
                         main_log_path = os.path.join(sim_dir, "simulation.log")
@@ -713,9 +735,11 @@ class SimulationRunner:
                                     error_info = f.read()[-2000:]
                         except Exception:
                             pass
-                        error_message = (
-                            f"Process exit code: {exit_code}, error: {error_info}"
+                        logger.error(
+                            "Simulation %s exited with code %s; log tail:\n%s",
+                            simulation_id, exit_code, error_info,
                         )
+                        error_message = cls._summarize_exit(exit_code, error_info)
 
                     state.twitter_running = False
                     state.reddit_running = False
@@ -740,7 +764,7 @@ class SimulationRunner:
                         except Exception as error:
                             logger.error(f"Failed to stop graph memory updater: {error}")
                             desired_status = RunnerStatus.FAILED
-                            error_message = f"Zep graph write did not fully complete: {error}"
+                            error_message = safe_error_message(error, "Zep graph write did not fully complete")
 
                     state.runner_status = desired_status
                     state.error = error_message
@@ -924,7 +948,7 @@ class SimulationRunner:
                 except Exception as error:
                     logger.error(f"Failed to stop graph memory updater: {error}")
                     desired_status = RunnerStatus.FAILED
-                    error_message = f"Zep graph write did not fully complete: {error}"
+                    error_message = safe_error_message(error, "Zep graph write did not fully complete")
 
             state.runner_status = desired_status
             state.error = error_message
@@ -946,7 +970,7 @@ class SimulationRunner:
         Returns:
             True if all enabled platforms have completed
         """
-        sim_dir = os.path.join(cls.RUN_STATE_DIR, state.simulation_id)
+        sim_dir = safe_id_path(cls.RUN_STATE_DIR, state.simulation_id)
         twitter_log = os.path.join(sim_dir, "twitter", "actions.jsonl")
         reddit_log = os.path.join(sim_dir, "reddit", "actions.jsonl")
         
@@ -1110,7 +1134,7 @@ class SimulationRunner:
                         state.twitter_running = False
                         state.reddit_running = False
                         state.completed_at = datetime.now().isoformat()
-                        state.error = f"Zep graph write did not fully complete: {error}"
+                        state.error = safe_error_message(error, "Zep graph write did not fully complete")
                         cls._save_run_state(state)
                         cls._sync_simulation_status(
                             simulation_id,
@@ -1230,7 +1254,7 @@ class SimulationRunner:
         Returns:
             Complete action list (sorted by timestamp, newest first)
         """
-        sim_dir = os.path.join(cls.RUN_STATE_DIR, simulation_id)
+        sim_dir = safe_id_path(cls.RUN_STATE_DIR, simulation_id)
         actions = []
         
         # Read the Twitter action file (platform is set to twitter based on the file path)
@@ -1444,7 +1468,7 @@ class SimulationRunner:
         """
         import shutil
         
-        sim_dir = os.path.join(cls.RUN_STATE_DIR, simulation_id)
+        sim_dir = safe_id_path(cls.RUN_STATE_DIR, simulation_id)
         
         if not os.path.exists(sim_dir):
             return {"success": True, "message": "Simulation directory does not exist; nothing to clean"}
@@ -1727,7 +1751,10 @@ class SimulationRunner:
         Returns:
             True if the environment is alive, False if it has been closed
         """
-        sim_dir = os.path.join(cls.RUN_STATE_DIR, simulation_id)
+        try:
+            sim_dir = safe_id_path(cls.RUN_STATE_DIR, simulation_id)
+        except InvalidIdError:
+            return False
         if not os.path.exists(sim_dir):
             return False
 
@@ -1745,7 +1772,7 @@ class SimulationRunner:
         Returns:
             Status detail dict containing status, twitter_available, reddit_available, timestamp
         """
-        sim_dir = os.path.join(cls.RUN_STATE_DIR, simulation_id)
+        sim_dir = safe_id_path(cls.RUN_STATE_DIR, simulation_id)
         status_file = os.path.join(sim_dir, "env_status.json")
         
         default_status = {
@@ -1799,7 +1826,7 @@ class SimulationRunner:
             ValueError: Simulation does not exist or the environment is not running
             TimeoutError: Timed out waiting for the response
         """
-        sim_dir = os.path.join(cls.RUN_STATE_DIR, simulation_id)
+        sim_dir = safe_id_path(cls.RUN_STATE_DIR, simulation_id)
         if not os.path.exists(sim_dir):
             raise ValueError(f"Simulation does not exist: {simulation_id}")
 
@@ -1830,7 +1857,7 @@ class SimulationRunner:
                 "success": False,
                 "agent_id": agent_id,
                 "prompt": prompt,
-                "error": response.error,
+                "error": sanitize_text(response.error or "Interview failed", 300),
                 "timestamp": response.timestamp
             }
     
@@ -1861,7 +1888,7 @@ class SimulationRunner:
             ValueError: Simulation does not exist or the environment is not running
             TimeoutError: Timed out waiting for the response
         """
-        sim_dir = os.path.join(cls.RUN_STATE_DIR, simulation_id)
+        sim_dir = safe_id_path(cls.RUN_STATE_DIR, simulation_id)
         if not os.path.exists(sim_dir):
             raise ValueError(f"Simulation does not exist: {simulation_id}")
 
@@ -1889,7 +1916,7 @@ class SimulationRunner:
             return {
                 "success": False,
                 "interviews_count": len(interviews),
-                "error": response.error,
+                "error": sanitize_text(response.error or "Interview failed", 300),
                 "timestamp": response.timestamp
             }
     
@@ -1918,7 +1945,7 @@ class SimulationRunner:
         Returns:
             Global interview result dict
         """
-        sim_dir = os.path.join(cls.RUN_STATE_DIR, simulation_id)
+        sim_dir = safe_id_path(cls.RUN_STATE_DIR, simulation_id)
         if not os.path.exists(sim_dir):
             raise ValueError(f"Simulation does not exist: {simulation_id}")
 
@@ -1971,7 +1998,7 @@ class SimulationRunner:
         Returns:
             Operation result dict
         """
-        sim_dir = os.path.join(cls.RUN_STATE_DIR, simulation_id)
+        sim_dir = safe_id_path(cls.RUN_STATE_DIR, simulation_id)
         if not os.path.exists(sim_dir):
             raise ValueError(f"Simulation does not exist: {simulation_id}")
         
@@ -2082,7 +2109,7 @@ class SimulationRunner:
         Returns:
             List of Interview history records
         """
-        sim_dir = os.path.join(cls.RUN_STATE_DIR, simulation_id)
+        sim_dir = safe_id_path(cls.RUN_STATE_DIR, simulation_id)
         
         results = []
         

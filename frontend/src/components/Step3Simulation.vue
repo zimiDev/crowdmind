@@ -416,7 +416,6 @@ const doStartSimulation = async () => {
         addLog(t('log.oldSimCleared'))
       }
       addLog(t('log.engineStarted'))
-      addLog(`  ├─ PID: ${res.data.process_pid || '-'}`)
       
       phase.value = 1
       runStatus.value = res.data

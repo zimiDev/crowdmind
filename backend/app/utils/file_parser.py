@@ -7,6 +7,9 @@ import os
 from pathlib import Path
 from typing import List, Optional
 
+from ..config import Config
+from .errors import PublicError
+
 
 def _read_text_with_fallback(file_path: str) -> str:
     """
@@ -56,6 +59,27 @@ def _read_text_with_fallback(file_path: str) -> str:
         encoding = 'utf-8'
     
     return data.decode(encoding, errors='replace')
+
+
+class UploadRejected(PublicError):
+    """A document that is not acceptable; the message is shown to the user."""
+
+
+def check_upload(filename: str, data: bytes) -> Optional[str]:
+    """Return why the upload is unacceptable, or None."""
+
+    suffix = Path(filename).suffix.lower()
+    if suffix not in {'.pdf', '.md', '.markdown', '.txt'}:
+        return "unsupported file type"
+    if len(data) > Config.MAX_FILE_SIZE:
+        return f"larger than {Config.MAX_FILE_SIZE // (1024 * 1024)} MB"
+    if suffix == '.pdf':
+        return None if data.startswith(b'%PDF-') else "not a PDF file"
+    # UTF-16/32 text legitimately contains NUL bytes; it must carry a BOM.
+    if not data.startswith((b'\xff\xfe', b'\xfe\xff', b'\x00\x00\xfe\xff')):
+        if b'\x00' in data or data.startswith(b'%PDF-'):
+            return "binary content in a text file"
+    return None
 
 
 class FileParser:
@@ -116,11 +140,21 @@ class FileParser:
             raise ImportError("PyMuPDF is required: pip install PyMuPDF")
         
         text_parts = []
-        with fitz.open(file_path) as doc:
+        total = 0
+        try:
+            doc = fitz.open(file_path)
+        except Exception as error:
+            raise UploadRejected("the PDF could not be read") from error
+        with doc:
+            if doc.page_count > Config.MAX_PDF_PAGES:
+                raise UploadRejected(f"more than {Config.MAX_PDF_PAGES} pages")
             for page in doc:
                 text = page.get_text()
                 if text.strip():
                     text_parts.append(text)
+                    total += len(text)
+                    if total > Config.MAX_EXTRACTED_CHARS:
+                        break  # the caller rejects oversized text
         
         return "\n\n".join(text_parts)
     

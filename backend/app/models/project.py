@@ -12,6 +12,7 @@ from typing import Dict, Any, List, Optional
 from enum import Enum
 from dataclasses import dataclass, field, asdict
 from ..config import Config
+from ..utils.ids import InvalidIdError, safe_id_path
 
 
 class ProjectStatus(str, Enum):
@@ -118,7 +119,7 @@ class ProjectManager:
     @classmethod
     def _get_project_dir(cls, project_id: str) -> str:
         """Get the project directory path"""
-        return os.path.join(cls.PROJECTS_DIR, project_id)
+        return safe_id_path(cls.PROJECTS_DIR, project_id)
     
     @classmethod
     def _get_project_meta_path(cls, project_id: str) -> str:
@@ -190,7 +191,10 @@ class ProjectManager:
         Returns:
             Project object, or None if it does not exist
         """
-        meta_path = cls._get_project_meta_path(project_id)
+        try:
+            meta_path = cls._get_project_meta_path(project_id)
+        except InvalidIdError:
+            return None
         
         if not os.path.exists(meta_path):
             return None
@@ -245,7 +249,10 @@ class ProjectManager:
         Returns:
             Whether the deletion succeeded
         """
-        project_dir = cls._get_project_dir(project_id)
+        try:
+            project_dir = cls._get_project_dir(project_id)
+        except InvalidIdError:
+            return False
         
         if not os.path.exists(project_dir):
             return False

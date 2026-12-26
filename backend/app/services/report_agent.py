@@ -9,6 +9,7 @@ Features:
 4. Chat with the user, calling retrieval tools autonomously during the conversation
 """
 
+import logging
 import os
 import json
 import time
@@ -21,6 +22,8 @@ from enum import Enum
 from ..config import Config
 from ..utils.llm_client import LLMClient
 from ..utils.logger import get_logger
+from ..utils.ids import InvalidIdError, safe_id_path
+from ..utils.errors import safe_error_message, sanitize_text
 from ..utils.locale import get_language_instruction, t
 from .zep_tools import (
     ZepToolsService, 
@@ -49,8 +52,8 @@ class ReportLogger:
             report_id: Report ID, used to determine the log file path
         """
         self.report_id = report_id
-        self.log_file_path = os.path.join(
-            Config.UPLOAD_FOLDER, 'reports', report_id, 'agent_log.jsonl'
+        self.log_file_path = safe_id_path(
+            os.path.join(Config.UPLOAD_FOLDER, 'reports'), report_id, 'agent_log.jsonl'
         )
         self.start_time = datetime.now()
         self._ensure_log_file()
@@ -304,6 +307,16 @@ class ReportLogger:
         )
 
 
+class _ClientSafeFormatter(logging.Formatter):
+    """Formatter for the browser-visible console log."""
+
+    def format(self, record):
+        message = record.getMessage()
+        if record.levelno >= logging.WARNING:
+            message = sanitize_text(message)
+        return f"[{self.formatTime(record, self.datefmt)}] {record.levelname}: {message}"
+
+
 class ReportConsoleLogger:
     """
     Console logger for the Report Agent
@@ -320,8 +333,8 @@ class ReportConsoleLogger:
             report_id: Report ID, used to determine the log file path
         """
         self.report_id = report_id
-        self.log_file_path = os.path.join(
-            Config.UPLOAD_FOLDER, 'reports', report_id, 'console_log.txt'
+        self.log_file_path = safe_id_path(
+            os.path.join(Config.UPLOAD_FOLDER, 'reports'), report_id, 'console_log.txt'
         )
         self._ensure_log_file()
         self._file_handler = None
@@ -344,8 +357,9 @@ class ReportConsoleLogger:
         )
         self._file_handler.setLevel(logging.INFO)
         
-        # Use the same concise format as the console
-        formatter = logging.Formatter(
+        # Use the same concise format as the console. The file is served to the
+        # browser, so tracebacks and file paths are stripped.
+        formatter = _ClientSafeFormatter(
             '[%(asctime)s] %(levelname)s: %(message)s',
             datefmt='%H:%M:%S'
         )
@@ -1065,7 +1079,7 @@ class ReportAgent:
                 
         except Exception as e:
             logger.error(t('report.toolExecFailed', toolName=tool_name, error=str(e)))
-            return f"Tool execution failed: {str(e)}"
+            return safe_error_message(e, "Tool execution failed")
     
     # Set of valid tool names, used to validate bare-JSON fallback parsing
     VALID_TOOL_NAMES = {"insight_forge", "panorama_search", "quick_search", "interview_agents"}
@@ -1809,17 +1823,18 @@ class ReportAgent:
         except Exception as e:
             logger.error(t('report.reportGenFailed', error=str(e)))
             report.status = ReportStatus.FAILED
-            report.error = str(e)
+            public_error = safe_error_message(e, "Report generation failed")
+            report.error = public_error
             
             # Log the error
             if self.report_logger:
-                self.report_logger.log_error(str(e), "failed")
+                self.report_logger.log_error(public_error, "failed")
             
             # Save the failed state
             try:
                 ReportManager.save_report(report)
                 ReportManager.update_progress(
-                    report_id, "failed", -1, t('progress.reportFailed', error=str(e)),
+                    report_id, "failed", -1, t('progress.reportFailed', error=public_error),
                     completed_sections=completed_section_titles
                 )
             except Exception:
@@ -1832,6 +1847,20 @@ class ReportAgent:
             
             return report
     
+    @staticmethod
+    def _clean_chat_history(chat_history) -> List[Dict[str, str]]:
+        """Keep the last 10 user/assistant turns with bounded string content."""
+        if not isinstance(chat_history, list):
+            return []
+        clean = [
+            {"role": h["role"], "content": h["content"][:4000]}
+            for h in chat_history
+            if isinstance(h, dict)
+            and h.get("role") in ("user", "assistant")
+            and isinstance(h.get("content"), str)
+        ]
+        return clean[-10:]
+
     def chat(
         self, 
         message: str,
@@ -1879,9 +1908,8 @@ class ReportAgent:
         # Build messages
         messages = [{"role": "system", "content": system_prompt}]
         
-        # Add conversation history
-        for h in chat_history[-10:]:  # Limit history length
-            messages.append(h)
+        # Add conversation history: never let a caller inject system/tool turns
+        messages.extend(self._clean_chat_history(chat_history))
         
         # Add the user message
         messages.append({
@@ -1982,7 +2010,7 @@ class ReportManager:
     @classmethod
     def _get_report_folder(cls, report_id: str) -> str:
         """Get the report folder path"""
-        return os.path.join(cls.REPORTS_DIR, report_id)
+        return safe_id_path(cls.REPORTS_DIR, report_id)
     
     @classmethod
     def _ensure_report_folder(cls, report_id: str) -> str:
@@ -2518,7 +2546,10 @@ class ReportManager:
     @classmethod
     def get_report(cls, report_id: str) -> Optional[Report]:
         """Get a report"""
-        path = cls._get_report_path(report_id)
+        try:
+            path = cls._get_report_path(report_id)
+        except InvalidIdError:
+            return None
         
         if not os.path.exists(path):
             # Backward compatibility: check for files stored directly in the reports directory
@@ -2621,7 +2652,10 @@ class ReportManager:
         """Delete a report (the whole folder)"""
         import shutil
         
-        folder_path = cls._get_report_folder(report_id)
+        try:
+            folder_path = cls._get_report_folder(report_id)
+        except InvalidIdError:
+            return False
         
         # New format: delete the whole folder
         if os.path.exists(folder_path) and os.path.isdir(folder_path):

@@ -14,6 +14,8 @@ from enum import Enum
 
 from ..config import Config
 from ..utils.logger import get_logger
+from ..utils.ids import InvalidIdError, safe_id_path
+from ..utils.errors import PublicError, safe_error_message
 from .zep_entity_reader import ZepEntityReader, FilteredEntities
 from .oasis_profile_generator import OasisProfileGenerator, OasisAgentProfile
 from .simulation_config_generator import SimulationConfigGenerator, SimulationParameters
@@ -149,15 +151,16 @@ class SimulationManager:
         # In-memory cache of simulation states
         self._simulations: Dict[str, SimulationState] = {}
     
-    def _get_simulation_dir(self, simulation_id: str) -> str:
+    def _get_simulation_dir(self, simulation_id: str, create: bool = False) -> str:
         """Get the simulation data directory"""
-        sim_dir = os.path.join(self.SIMULATION_DATA_DIR, simulation_id)
-        os.makedirs(sim_dir, exist_ok=True)
+        sim_dir = safe_id_path(self.SIMULATION_DATA_DIR, simulation_id)
+        if create:
+            os.makedirs(sim_dir, exist_ok=True)
         return sim_dir
     
     def _save_simulation_state(self, state: SimulationState):
         """Save simulation state to file"""
-        sim_dir = self._get_simulation_dir(state.simulation_id)
+        sim_dir = self._get_simulation_dir(state.simulation_id, create=True)
         state_file = os.path.join(sim_dir, "state.json")
         
         state.updated_at = datetime.now().isoformat()
@@ -172,7 +175,10 @@ class SimulationManager:
         if simulation_id in self._simulations:
             return self._simulations[simulation_id]
         
-        sim_dir = self._get_simulation_dir(simulation_id)
+        try:
+            sim_dir = self._get_simulation_dir(simulation_id)
+        except InvalidIdError:
+            return None
         state_file = os.path.join(sim_dir, "state.json")
         
         if not os.path.exists(state_file):
@@ -285,7 +291,7 @@ class SimulationManager:
             state.config_reasoning = ""
             self._save_simulation_state(state)
             
-            sim_dir = self._get_simulation_dir(simulation_id)
+            sim_dir = self._get_simulation_dir(simulation_id, create=True)
             
             # ========== Stage 1: read and filter entities ==========
             if progress_callback:
@@ -317,7 +323,7 @@ class SimulationManager:
                 state.status = SimulationStatus.FAILED
                 state.error = "No matching entities found. Check that the graph was built correctly"
                 self._save_simulation_state(state)
-                raise ValueError(state.error)
+                raise PublicError(state.error)
             
             # ========== Stage 2: generate Agent Profiles ==========
             total_entities = len(filtered.entities)
@@ -468,11 +474,9 @@ class SimulationManager:
             return state
             
         except Exception as e:
-            logger.error(f"Simulation preparation failed: {simulation_id}, error={str(e)}")
-            import traceback
-            logger.error(traceback.format_exc())
+            logger.exception(f"Simulation preparation failed: {simulation_id}, error={str(e)}")
             state.status = SimulationStatus.FAILED
-            state.error = str(e)
+            state.error = safe_error_message(e, "Simulation preparation failed")
             self._save_simulation_state(state)
             raise
     

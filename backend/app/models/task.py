@@ -83,6 +83,7 @@ class TaskManager:
         Returns:
             Task ID
         """
+        self.cleanup_old_tasks()  # finished tasks expire after 24 hours
         task_id = str(uuid.uuid4())
         now = datetime.now()
         

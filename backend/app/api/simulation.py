@@ -4,7 +4,6 @@ Step2: Zep entity reading and filtering, OASIS simulation preparation and execut
 """
 
 import os
-import traceback
 from contextlib import nullcontext
 from flask import request, jsonify, send_file
 
@@ -21,6 +20,8 @@ from ..services.simulation_runner import (
 from ..services.zep_graph_memory_updater import ZepGraphMemoryManager
 from ..utils.logger import get_logger
 from ..utils.locale import t, get_locale, set_locale
+from ..utils.ids import safe_id_path
+from ..utils.errors import internal_error_response, mark_public_error, safe_error_message
 from ..utils.zep_lifecycle import get_graph_readers, graph_lifecycle_lock
 from ..models.project import ProjectManager
 
@@ -88,6 +89,7 @@ def get_graph_entities(graph_id: str):
     """
     try:
         if not Config.ZEP_API_KEY:
+            mark_public_error()
             return jsonify({
                 "success": False,
                 "error": t('api.zepApiKeyMissing')
@@ -113,11 +115,7 @@ def get_graph_entities(graph_id: str):
         
     except Exception as e:
         logger.error(f"Failed to fetch graph entities: {str(e)}")
-        return jsonify({
-            "success": False,
-            "error": str(e),
-            "traceback": traceback.format_exc()
-        }), 500
+        return internal_error_response()
 
 
 @simulation_bp.route('/entities/<graph_id>/<entity_uuid>', methods=['GET'])
@@ -125,6 +123,7 @@ def get_entity_detail(graph_id: str, entity_uuid: str):
     """Get details of a single entity"""
     try:
         if not Config.ZEP_API_KEY:
+            mark_public_error()
             return jsonify({
                 "success": False,
                 "error": t('api.zepApiKeyMissing')
@@ -146,11 +145,7 @@ def get_entity_detail(graph_id: str, entity_uuid: str):
         
     except Exception as e:
         logger.error(f"Failed to fetch entity details: {str(e)}")
-        return jsonify({
-            "success": False,
-            "error": str(e),
-            "traceback": traceback.format_exc()
-        }), 500
+        return internal_error_response()
 
 
 @simulation_bp.route('/entities/<graph_id>/by-type/<entity_type>', methods=['GET'])
@@ -158,6 +153,7 @@ def get_entities_by_type(graph_id: str, entity_type: str):
     """Get all entities of the given type"""
     try:
         if not Config.ZEP_API_KEY:
+            mark_public_error()
             return jsonify({
                 "success": False,
                 "error": t('api.zepApiKeyMissing')
@@ -183,11 +179,7 @@ def get_entities_by_type(graph_id: str, entity_type: str):
         
     except Exception as e:
         logger.error(f"Failed to fetch entities: {str(e)}")
-        return jsonify({
-            "success": False,
-            "error": str(e),
-            "traceback": traceback.format_exc()
-        }), 500
+        return internal_error_response()
 
 
 # ============== Simulation management endpoints ==============
@@ -260,11 +252,7 @@ def create_simulation():
         
     except Exception as e:
         logger.error(f"Failed to create simulation: {str(e)}")
-        return jsonify({
-            "success": False,
-            "error": str(e),
-            "traceback": traceback.format_exc()
-        }), 500
+        return internal_error_response()
 
 
 def _check_simulation_prepared(simulation_id: str) -> tuple:
@@ -286,7 +274,7 @@ def _check_simulation_prepared(simulation_id: str) -> tuple:
     import os
     from ..config import Config
     
-    simulation_dir = os.path.join(Config.OASIS_SIMULATION_DATA_DIR, simulation_id)
+    simulation_dir = safe_id_path(Config.OASIS_SIMULATION_DATA_DIR, simulation_id)
     
     # Check that the directory exists
     if not os.path.exists(simulation_dir):
@@ -383,7 +371,8 @@ def _check_simulation_prepared(simulation_id: str) -> tuple:
             }
             
     except Exception as e:
-        return False, {"reason": f"Failed to read state file: {str(e)}"}
+        logger.warning(f"Failed to read state file: {e}")
+        return False, {"reason": "Failed to read state file"}
 
 
 @simulation_bp.route('/prepare', methods=['POST'])
@@ -632,14 +621,15 @@ def prepare_simulation():
                     )
                 
             except Exception as e:
-                logger.error(f"Failed to prepare simulation: {str(e)}")
-                task_manager.fail_task(task_id, str(e))
+                logger.exception("Failed to prepare simulation")
+                public_error = safe_error_message(e, "Simulation preparation failed")
+                task_manager.fail_task(task_id, public_error)
                 
                 # Mark the simulation as failed
                 state = manager.get_simulation(simulation_id)
                 if state:
                     state.status = SimulationStatus.FAILED
-                    state.error = str(e)
+                    state.error = public_error
                     manager._save_simulation_state(state)
         
         # Start the background thread
@@ -667,11 +657,7 @@ def prepare_simulation():
         
     except Exception as e:
         logger.error(f"Failed to start preparation task: {str(e)}")
-        return jsonify({
-            "success": False,
-            "error": str(e),
-            "traceback": traceback.format_exc()
-        }), 500
+        return internal_error_response()
 
 
 @simulation_bp.route('/prepare/status', methods=['POST'])
@@ -781,10 +767,7 @@ def get_prepare_status():
         
     except Exception as e:
         logger.error(f"Failed to query task status: {str(e)}")
-        return jsonify({
-            "success": False,
-            "error": str(e)
-        }), 500
+        return internal_error_response()
 
 
 @simulation_bp.route('/<simulation_id>', methods=['GET'])
@@ -813,11 +796,7 @@ def get_simulation(simulation_id: str):
         
     except Exception as e:
         logger.error(f"Failed to get simulation status: {str(e)}")
-        return jsonify({
-            "success": False,
-            "error": str(e),
-            "traceback": traceback.format_exc()
-        }), 500
+        return internal_error_response()
 
 
 @simulation_bp.route('/list', methods=['GET'])
@@ -842,11 +821,7 @@ def list_simulations():
         
     except Exception as e:
         logger.error(f"Failed to list simulations: {str(e)}")
-        return jsonify({
-            "success": False,
-            "error": str(e),
-            "traceback": traceback.format_exc()
-        }), 500
+        return internal_error_response()
 
 
 def _get_report_id_for_simulation(simulation_id: str) -> str:
@@ -1015,11 +990,7 @@ def get_simulation_history():
         
     except Exception as e:
         logger.error(f"Failed to get past simulations: {str(e)}")
-        return jsonify({
-            "success": False,
-            "error": str(e),
-            "traceback": traceback.format_exc()
-        }), 500
+        return internal_error_response()
 
 
 @simulation_bp.route('/<simulation_id>/profiles', methods=['GET'])
@@ -1053,11 +1024,7 @@ def get_simulation_profiles(simulation_id: str):
         
     except Exception as e:
         logger.error(f"Failed to get Profiles: {str(e)}")
-        return jsonify({
-            "success": False,
-            "error": str(e),
-            "traceback": traceback.format_exc()
-        }), 500
+        return internal_error_response()
 
 
 @simulation_bp.route('/<simulation_id>/profiles/realtime', methods=['GET'])
@@ -1096,7 +1063,7 @@ def get_simulation_profiles_realtime(simulation_id: str):
         platform = request.args.get('platform') or _get_default_platform(simulation_id)
 
         # Get the simulation directory
-        sim_dir = os.path.join(Config.OASIS_SIMULATION_DATA_DIR, simulation_id)
+        sim_dir = safe_id_path(Config.OASIS_SIMULATION_DATA_DIR, simulation_id)
         
         if not os.path.exists(sim_dir):
             return jsonify({
@@ -1168,11 +1135,7 @@ def get_simulation_profiles_realtime(simulation_id: str):
         
     except Exception as e:
         logger.error(f"Failed to get Profiles in real time: {str(e)}")
-        return jsonify({
-            "success": False,
-            "error": str(e),
-            "traceback": traceback.format_exc()
-        }), 500
+        return internal_error_response()
 
 
 @simulation_bp.route('/<simulation_id>/config/realtime', methods=['GET'])
@@ -1204,7 +1167,7 @@ def get_simulation_config_realtime(simulation_id: str):
     
     try:
         # Get the simulation directory
-        sim_dir = os.path.join(Config.OASIS_SIMULATION_DATA_DIR, simulation_id)
+        sim_dir = safe_id_path(Config.OASIS_SIMULATION_DATA_DIR, simulation_id)
         
         if not os.path.exists(sim_dir):
             return jsonify({
@@ -1298,11 +1261,7 @@ def get_simulation_config_realtime(simulation_id: str):
         
     except Exception as e:
         logger.error(f"Failed to get Config in real time: {str(e)}")
-        return jsonify({
-            "success": False,
-            "error": str(e),
-            "traceback": traceback.format_exc()
-        }), 500
+        return internal_error_response()
 
 
 @simulation_bp.route('/<simulation_id>/config', methods=['GET'])
@@ -1334,11 +1293,7 @@ def get_simulation_config(simulation_id: str):
         
     except Exception as e:
         logger.error(f"Failed to get config: {str(e)}")
-        return jsonify({
-            "success": False,
-            "error": str(e),
-            "traceback": traceback.format_exc()
-        }), 500
+        return internal_error_response()
 
 
 @simulation_bp.route('/<simulation_id>/config/download', methods=['GET'])
@@ -1363,11 +1318,7 @@ def download_simulation_config(simulation_id: str):
         
     except Exception as e:
         logger.error(f"Failed to download config: {str(e)}")
-        return jsonify({
-            "success": False,
-            "error": str(e),
-            "traceback": traceback.format_exc()
-        }), 500
+        return internal_error_response()
 
 
 @simulation_bp.route('/script/<script_name>/download', methods=['GET'])
@@ -1415,11 +1366,7 @@ def download_simulation_script(script_name: str):
         
     except Exception as e:
         logger.error(f"Failed to download script: {str(e)}")
-        return jsonify({
-            "success": False,
-            "error": str(e),
-            "traceback": traceback.format_exc()
-        }), 500
+        return internal_error_response()
 
 
 # ============== Profile generation endpoint (standalone use) ==============
@@ -1489,11 +1436,7 @@ def generate_profiles():
         
     except Exception as e:
         logger.error(f"Failed to generate Profiles: {str(e)}")
-        return jsonify({
-            "success": False,
-            "error": str(e),
-            "traceback": traceback.format_exc()
-        }), 500
+        return internal_error_response()
 
 
 # ============== Simulation run control endpoints ==============
@@ -1657,12 +1600,14 @@ def start_simulation():
                     logger.info(f"Force mode: clearing simulation logs {simulation_id}")
                     cleanup_result = SimulationRunner.cleanup_simulation_logs(simulation_id)
                     if not cleanup_result.get("success"):
+                        logger.error(
+                            "Failed to clean previous simulation logs: %s",
+                            cleanup_result.get('errors'),
+                        )
+                        mark_public_error()
                         return jsonify({
                             "success": False,
-                            "error": (
-                                "Failed to clean previous simulation logs: "
-                                f"{cleanup_result.get('errors')}"
-                            ),
+                            "error": "Failed to clean previous simulation logs; see server logs",
                         }), 500
                     force_restarted = True
 
@@ -1778,11 +1723,7 @@ def start_simulation():
         
     except Exception as e:
         logger.error(f"Failed to start simulation: {str(e)}")
-        return jsonify({
-            "success": False,
-            "error": str(e),
-            "traceback": traceback.format_exc()
-        }), 500
+        return internal_error_response()
 
 
 @simulation_bp.route('/stop', methods=['POST'])
@@ -1851,13 +1792,9 @@ def stop_simulation():
             state = manager.get_simulation(simulation_id)
             if state:
                 state.status = SimulationStatus.FAILED
-                state.error = str(e)
+                state.error = safe_error_message(e, "Failed to stop the simulation")
                 manager._save_simulation_state(state)
-        return jsonify({
-            "success": False,
-            "error": str(e),
-            "traceback": traceback.format_exc()
-        }), 500
+        return internal_error_response()
 
 
 # ============== Real-time status monitoring endpoints ==============
@@ -1913,11 +1850,7 @@ def get_run_status(simulation_id: str):
         
     except Exception as e:
         logger.error(f"Failed to get run status: {str(e)}")
-        return jsonify({
-            "success": False,
-            "error": str(e),
-            "traceback": traceback.format_exc()
-        }), 500
+        return internal_error_response()
 
 
 @simulation_bp.route('/<simulation_id>/run-status/detail', methods=['GET'])
@@ -2014,11 +1947,7 @@ def get_run_status_detail(simulation_id: str):
         
     except Exception as e:
         logger.error(f"Failed to get detailed status: {str(e)}")
-        return jsonify({
-            "success": False,
-            "error": str(e),
-            "traceback": traceback.format_exc()
-        }), 500
+        return internal_error_response()
 
 
 @simulation_bp.route('/<simulation_id>/actions', methods=['GET'])
@@ -2068,11 +1997,7 @@ def get_simulation_actions(simulation_id: str):
         
     except Exception as e:
         logger.error(f"Failed to get action history: {str(e)}")
-        return jsonify({
-            "success": False,
-            "error": str(e),
-            "traceback": traceback.format_exc()
-        }), 500
+        return internal_error_response()
 
 
 @simulation_bp.route('/<simulation_id>/timeline', methods=['GET'])
@@ -2108,11 +2033,7 @@ def get_simulation_timeline(simulation_id: str):
         
     except Exception as e:
         logger.error(f"Failed to get timeline: {str(e)}")
-        return jsonify({
-            "success": False,
-            "error": str(e),
-            "traceback": traceback.format_exc()
-        }), 500
+        return internal_error_response()
 
 
 @simulation_bp.route('/<simulation_id>/agent-stats', methods=['GET'])
@@ -2135,11 +2056,7 @@ def get_agent_stats(simulation_id: str):
         
     except Exception as e:
         logger.error(f"Failed to get Agent statistics: {str(e)}")
-        return jsonify({
-            "success": False,
-            "error": str(e),
-            "traceback": traceback.format_exc()
-        }), 500
+        return internal_error_response()
 
 
 # ============== Database query endpoints ==============
@@ -2161,9 +2078,9 @@ def get_simulation_posts(simulation_id: str):
         limit = request.args.get('limit', 50, type=int)
         offset = request.args.get('offset', 0, type=int)
 
-        sim_dir = os.path.join(
-            os.path.dirname(__file__),
-            f'../../uploads/simulations/{simulation_id}'
+        sim_dir = safe_id_path(
+            os.path.join(os.path.dirname(__file__), '../../uploads/simulations'),
+            simulation_id,
         )
 
         db_file = f"{platform}_simulation.db"
@@ -2215,11 +2132,7 @@ def get_simulation_posts(simulation_id: str):
         
     except Exception as e:
         logger.error(f"Failed to get posts: {str(e)}")
-        return jsonify({
-            "success": False,
-            "error": str(e),
-            "traceback": traceback.format_exc()
-        }), 500
+        return internal_error_response()
 
 
 @simulation_bp.route('/<simulation_id>/comments', methods=['GET'])
@@ -2239,9 +2152,9 @@ def get_simulation_comments(simulation_id: str):
         limit = request.args.get('limit', 50, type=int)
         offset = request.args.get('offset', 0, type=int)
 
-        sim_dir = os.path.join(
-            os.path.dirname(__file__),
-            f'../../uploads/simulations/{simulation_id}'
+        sim_dir = safe_id_path(
+            os.path.join(os.path.dirname(__file__), '../../uploads/simulations'),
+            simulation_id,
         )
         
         db_path = os.path.join(sim_dir, f"{platform}_simulation.db")
@@ -2292,11 +2205,7 @@ def get_simulation_comments(simulation_id: str):
         
     except Exception as e:
         logger.error(f"Failed to get comments: {str(e)}")
-        return jsonify({
-            "success": False,
-            "error": str(e),
-            "traceback": traceback.format_exc()
-        }), 500
+        return internal_error_response()
 
 
 # ============== Interview endpoints ==============
@@ -2416,6 +2325,7 @@ def interview_agent():
         }), 400
         
     except TimeoutError as e:
+        mark_public_error()
         return jsonify({
             "success": False,
             "error": t('api.interviewTimeout', error=str(e))
@@ -2423,11 +2333,7 @@ def interview_agent():
         
     except Exception as e:
         logger.error(f"Interview failed: {str(e)}")
-        return jsonify({
-            "success": False,
-            "error": str(e),
-            "traceback": traceback.format_exc()
-        }), 500
+        return internal_error_response()
 
 
 @simulation_bp.route('/interview/batch', methods=['POST'])
@@ -2554,6 +2460,7 @@ def interview_agents_batch():
         }), 400
 
     except TimeoutError as e:
+        mark_public_error()
         return jsonify({
             "success": False,
             "error": t('api.batchInterviewTimeout', error=str(e))
@@ -2561,11 +2468,7 @@ def interview_agents_batch():
 
     except Exception as e:
         logger.error(f"Batch Interview failed: {str(e)}")
-        return jsonify({
-            "success": False,
-            "error": str(e),
-            "traceback": traceback.format_exc()
-        }), 500
+        return internal_error_response()
 
 
 @simulation_bp.route('/interview/all', methods=['POST'])
@@ -2657,6 +2560,7 @@ def interview_all_agents():
         }), 400
 
     except TimeoutError as e:
+        mark_public_error()
         return jsonify({
             "success": False,
             "error": t('api.globalInterviewTimeout', error=str(e))
@@ -2664,11 +2568,7 @@ def interview_all_agents():
 
     except Exception as e:
         logger.error(f"Global Interview failed: {str(e)}")
-        return jsonify({
-            "success": False,
-            "error": str(e),
-            "traceback": traceback.format_exc()
-        }), 500
+        return internal_error_response()
 
 
 @simulation_bp.route('/interview/history', methods=['POST'])
@@ -2736,11 +2636,7 @@ def get_interview_history():
 
     except Exception as e:
         logger.error(f"Failed to get Interview history: {str(e)}")
-        return jsonify({
-            "success": False,
-            "error": str(e),
-            "traceback": traceback.format_exc()
-        }), 500
+        return internal_error_response()
 
 
 @simulation_bp.route('/env-status', methods=['POST'])
@@ -2801,11 +2697,7 @@ def get_env_status():
 
     except Exception as e:
         logger.error(f"Failed to get environment status: {str(e)}")
-        return jsonify({
-            "success": False,
-            "error": str(e),
-            "traceback": traceback.format_exc()
-        }), 500
+        return internal_error_response()
 
 
 @simulation_bp.route('/close-env', methods=['POST'])
@@ -2871,8 +2763,4 @@ def close_simulation_env():
         
     except Exception as e:
         logger.error(f"Failed to close environment: {str(e)}")
-        return jsonify({
-            "success": False,
-            "error": str(e),
-            "traceback": traceback.format_exc()
-        }), 500
+        return internal_error_response()

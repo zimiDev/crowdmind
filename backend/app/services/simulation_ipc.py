@@ -109,10 +109,6 @@ class SimulationIPCClient:
         self.simulation_dir = simulation_dir
         self.commands_dir = os.path.join(simulation_dir, "ipc_commands")
         self.responses_dir = os.path.join(simulation_dir, "ipc_responses")
-        
-        # Ensure directories exist
-        os.makedirs(self.commands_dir, exist_ok=True)
-        os.makedirs(self.responses_dir, exist_ok=True)
     
     def send_command(
         self,
@@ -136,6 +132,10 @@ class SimulationIPCClient:
         Raises:
             TimeoutError: Timed out waiting for the response
         """
+        # Created here, not in __init__: status checks must not create directories
+        os.makedirs(self.commands_dir, exist_ok=True)
+        os.makedirs(self.responses_dir, exist_ok=True)
+
         command_id = str(uuid.uuid4())
         command = IPCCommand(
             command_id=command_id,
