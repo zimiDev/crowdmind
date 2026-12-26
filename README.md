@@ -87,10 +87,10 @@ cd socimorrow
 cp .env.example .env
 ```
 
-You need two keys:
+Open `.env` and paste two keys (everything else can stay as it is):
 
-- **An LLM key.** Any OpenAI-compatible provider works. For a free start, use Google Gemini (see [Configuration](#-configuration)).
-- **A Zep key** for the agents' memory graph. Free at [app.getzep.com](https://app.getzep.com/).
+- **`LLM_API_KEY`**: the file is already set up for free Google Gemini; get a key at [aistudio.google.com/apikey](https://aistudio.google.com/apikey). Any OpenAI-compatible provider works (see [Configuration](#-configuration)).
+- **`ZEP_API_KEY`**: for the agents' memory graph. Free at [app.getzep.com](https://app.getzep.com/).
 
 ### 4. Install and run
 
@@ -101,7 +101,9 @@ npm run dev         # starts the backend and the frontend
 
 Open **http://localhost:3000**.
 
-> 💡 On Linux without an NVIDIA GPU, use `npm run setup && npm run setup:backend:cpu` instead of `npm run setup:all`. This installs CPU-only PyTorch. Keep `uv run --no-sync` for this environment to avoid reinstalling GPU dependencies.
+> 💡 `setup:all` installs the CPU build of PyTorch on Linux and Windows (no multi-GB CUDA download) and pre-downloads the ~1 GB agent model, so the first simulation starts right away.
+>
+> Port 3000 or 5001 busy? Set `FRONTEND_PORT` / `FLASK_PORT` in `.env`.
 
 ### 5. Run your first simulation
 
@@ -197,8 +199,8 @@ The production container serves the built frontend and API from the same origin 
 |---------|-----|
 | Backend exits with `LLM_API_KEY is not configured` | Fill in `.env` (see [Configuration](#-configuration)). |
 | Simulation fails with `cannot import name 'FastMCP'` | Reinstall dependencies: `cd backend && uv sync` (requires `mcp<2`). |
-| First simulation is stuck at round 0 | The first run downloads a ~1 GB model (`Twitter/twhin-bert-base`) from Hugging Face. Pre-download it: `cd backend && uv run --no-sync python -c "from huggingface_hub import snapshot_download; snapshot_download('Twitter/twhin-bert-base')"` |
-| Port 3000 is already in use | `cd frontend && npx vite --port 3001` |
+| First simulation is stuck at round 0 | `npm run setup:all` pre-downloads the ~1 GB model (`Twitter/twhin-bert-base`). If you skipped it, run `npm run setup:model`. |
+| Port 3000 or 5001 is already in use | Set `FRONTEND_PORT=3001` and/or `FLASK_PORT=5002` in `.env`, then `npm run dev` again. |
 | `429` / rate-limit errors | Free-tier limit reached. Use fewer rounds or wait a minute. |
 | `503` model overloaded (Gemini) | Switch `LLM_MODEL_NAME` to another model, e.g. `gemini-2.5-flash`. |
 

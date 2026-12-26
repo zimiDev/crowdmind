@@ -35,6 +35,10 @@ dependencies = [
     # Utilities
     "python-dotenv>=1.0.0",
     "pydantic>=2.0.0",
+
+    # Pulled in by camel-oasis; listed here so uv installs the CPU build on Linux
+    # (the PyPI build adds several GB of NVIDIA CUDA libraries that SociMorrow does not need)
+    "torch>=2.4",
 ]
 
 [project.optional-dependencies]
@@ -56,3 +60,13 @@ dev = [
 
 [tool.hatch.build.targets.wheel]
 packages = ["app"]
+
+[tool.uv.sources]
+torch = [
+    { index = "pytorch-cpu", marker = "sys_platform == 'linux' or sys_platform == 'win32'" },
+]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true

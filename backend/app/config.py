@@ -25,8 +25,10 @@ class Config:
     # Optional single-operator HTTP Basic authentication. Never expose an unauthenticated instance.
     ACCESS_USERNAME = os.environ.get('SOCIMORROW_USERNAME', '')
     ACCESS_PASSWORD = os.environ.get('SOCIMORROW_PASSWORD', '')
+    _FRONTEND_PORT = os.environ.get('FRONTEND_PORT', '3000')
     ALLOWED_ORIGINS = tuple(x.strip().rstrip('/') for x in os.environ.get(
-        'SOCIMORROW_ALLOWED_ORIGINS', 'http://localhost:3000,http://127.0.0.1:3000'
+        'SOCIMORROW_ALLOWED_ORIGINS',
+        f'http://localhost:{_FRONTEND_PORT},http://127.0.0.1:{_FRONTEND_PORT}'
     ).split(',') if x.strip())
 
     # JSON settings - disable ASCII escaping so non-ASCII characters display directly

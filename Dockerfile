@@ -12,7 +12,7 @@ WORKDIR /app
 ENV PYTHONUNBUFFERED=1 FLASK_HOST=0.0.0.0 FLASK_PORT=3000
 COPY backend/requirements*.txt ./backend/
 RUN uv venv /app/backend/.venv \
-    && uv pip install --python /app/backend/.venv/bin/python torch==2.9.1 --index-url https://download.pytorch.org/whl/cpu \
+    && uv pip install --python /app/backend/.venv/bin/python torch==2.16.0 --index-url https://download.pytorch.org/whl/cpu \
     && uv pip install --python /app/backend/.venv/bin/python -r backend/requirements.txt -r backend/requirements-prod.txt
 COPY backend ./backend
 COPY --from=frontend /src/frontend/dist ./frontend/dist

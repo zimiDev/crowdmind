@@ -13,6 +13,9 @@ All notable changes to SociMorrow are documented here.
 - README rewritten with a plain-language overview, quick start, provider examples (Gemini, OpenAI, Claude, Ollama) and troubleshooting. The logo now adapts to GitHub's dark theme.
 
 ### Changed
+- Easier setup: `npm run setup:all` now installs the CPU build of PyTorch on Linux and Windows straight from the lock file (no multi-GB NVIDIA CUDA download, no separate CPU script) and pre-downloads the agent model (`npm run setup:model`).
+- `.env.example` is ready for free Google Gemini; only two keys need to be pasted. Optional settings are commented out.
+- Ports are configurable with `FLASK_PORT` / `FRONTEND_PORT` in `.env`; the dev proxy and the allowed origins follow them.
 - Aligned Node.js requirements with Vite 7; CI uses Node 22 and an explicit CPU torch install.
 - Docker builds static frontend assets and serves them with Waitress instead of development servers.
 - Clarified the exploratory nature of simulation outputs and upstream attribution.

@@ -17,13 +17,10 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           python-version: "3.11"
-      - name: Install dependencies (CPU torch)
-        run: |
-          uv venv
-          uv pip install torch==2.9.1 --index-url https://download.pytorch.org/whl/cpu
-          uv pip install -r requirements.txt -r requirements-prod.txt pytest pytest-asyncio
+      - name: Install dependencies (from uv.lock; CPU torch on Linux)
+        run: uv sync --frozen
       - name: Run tests
-        run: uv run --no-sync python -m pytest tests -q
+        run: uv run --frozen python -m pytest tests -q
 
   frontend:
     name: Frontend build
