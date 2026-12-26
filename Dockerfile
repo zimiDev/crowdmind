@@ -19,6 +19,8 @@ COPY backend/pyproject.toml backend/uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project --no-cache
 # The app runs from source (python serve.py), so the project itself is not installed.
 COPY backend ./
+# The backend loads the shared language registry and translations from /app/locales.
+COPY locales /app/locales
 COPY --from=frontend /src/frontend/dist /app/frontend/dist
 RUN useradd -m -u 10001 socimorrow \
     && mkdir -p uploads logs log .cache/huggingface \
