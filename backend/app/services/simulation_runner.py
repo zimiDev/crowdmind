@@ -4,6 +4,7 @@ Runs simulations in the background and records each Agent's actions, with real-t
 """
 
 import os
+from ..utils.ids import safe_id_path
 import sys
 import json
 import time
@@ -300,7 +301,7 @@ class SimulationRunner:
     @classmethod
     def _load_run_state(cls, simulation_id: str) -> Optional[SimulationRunState]:
         """Load run state from file"""
-        state_file = os.path.join(cls.RUN_STATE_DIR, simulation_id, "run_state.json")
+        state_file = safe_id_path(cls.RUN_STATE_DIR, simulation_id, "run_state.json")
         if not os.path.exists(state_file):
             return None
         
@@ -356,7 +357,7 @@ class SimulationRunner:
     @classmethod
     def _save_run_state(cls, state: SimulationRunState):
         """Save run state to file"""
-        sim_dir = os.path.join(cls.RUN_STATE_DIR, state.simulation_id)
+        sim_dir = safe_id_path(cls.RUN_STATE_DIR, state.simulation_id)
         os.makedirs(sim_dir, exist_ok=True)
         state_file = os.path.join(sim_dir, "run_state.json")
         
@@ -390,7 +391,7 @@ class SimulationRunner:
             SimulationRunState
         """
         # Load simulation config
-        sim_dir = os.path.join(cls.RUN_STATE_DIR, simulation_id)
+        sim_dir = safe_id_path(cls.RUN_STATE_DIR, simulation_id)
         config_path = os.path.join(sim_dir, "simulation_config.json")
         
         if not os.path.exists(config_path):
@@ -620,7 +621,7 @@ class SimulationRunner:
     def _monitor_simulation(cls, simulation_id: str, locale: str = 'en'):
         """Monitor the simulation process and parse action logs"""
         set_locale(locale)
-        sim_dir = os.path.join(cls.RUN_STATE_DIR, simulation_id)
+        sim_dir = safe_id_path(cls.RUN_STATE_DIR, simulation_id)
         
         # New log structure: per-platform action logs
         twitter_actions_log = os.path.join(sim_dir, "twitter", "actions.jsonl")
@@ -946,7 +947,7 @@ class SimulationRunner:
         Returns:
             True if all enabled platforms have completed
         """
-        sim_dir = os.path.join(cls.RUN_STATE_DIR, state.simulation_id)
+        sim_dir = safe_id_path(cls.RUN_STATE_DIR, state.simulation_id)
         twitter_log = os.path.join(sim_dir, "twitter", "actions.jsonl")
         reddit_log = os.path.join(sim_dir, "reddit", "actions.jsonl")
         
@@ -1230,7 +1231,7 @@ class SimulationRunner:
         Returns:
             Complete action list (sorted by timestamp, newest first)
         """
-        sim_dir = os.path.join(cls.RUN_STATE_DIR, simulation_id)
+        sim_dir = safe_id_path(cls.RUN_STATE_DIR, simulation_id)
         actions = []
         
         # Read the Twitter action file (platform is set to twitter based on the file path)
@@ -1444,7 +1445,7 @@ class SimulationRunner:
         """
         import shutil
         
-        sim_dir = os.path.join(cls.RUN_STATE_DIR, simulation_id)
+        sim_dir = safe_id_path(cls.RUN_STATE_DIR, simulation_id)
         
         if not os.path.exists(sim_dir):
             return {"success": True, "message": "Simulation directory does not exist; nothing to clean"}
@@ -1727,7 +1728,7 @@ class SimulationRunner:
         Returns:
             True if the environment is alive, False if it has been closed
         """
-        sim_dir = os.path.join(cls.RUN_STATE_DIR, simulation_id)
+        sim_dir = safe_id_path(cls.RUN_STATE_DIR, simulation_id)
         if not os.path.exists(sim_dir):
             return False
 
@@ -1745,7 +1746,7 @@ class SimulationRunner:
         Returns:
             Status detail dict containing status, twitter_available, reddit_available, timestamp
         """
-        sim_dir = os.path.join(cls.RUN_STATE_DIR, simulation_id)
+        sim_dir = safe_id_path(cls.RUN_STATE_DIR, simulation_id)
         status_file = os.path.join(sim_dir, "env_status.json")
         
         default_status = {
@@ -1799,7 +1800,7 @@ class SimulationRunner:
             ValueError: Simulation does not exist or the environment is not running
             TimeoutError: Timed out waiting for the response
         """
-        sim_dir = os.path.join(cls.RUN_STATE_DIR, simulation_id)
+        sim_dir = safe_id_path(cls.RUN_STATE_DIR, simulation_id)
         if not os.path.exists(sim_dir):
             raise ValueError(f"Simulation does not exist: {simulation_id}")
 
@@ -1861,7 +1862,7 @@ class SimulationRunner:
             ValueError: Simulation does not exist or the environment is not running
             TimeoutError: Timed out waiting for the response
         """
-        sim_dir = os.path.join(cls.RUN_STATE_DIR, simulation_id)
+        sim_dir = safe_id_path(cls.RUN_STATE_DIR, simulation_id)
         if not os.path.exists(sim_dir):
             raise ValueError(f"Simulation does not exist: {simulation_id}")
 
@@ -1918,7 +1919,7 @@ class SimulationRunner:
         Returns:
             Global interview result dict
         """
-        sim_dir = os.path.join(cls.RUN_STATE_DIR, simulation_id)
+        sim_dir = safe_id_path(cls.RUN_STATE_DIR, simulation_id)
         if not os.path.exists(sim_dir):
             raise ValueError(f"Simulation does not exist: {simulation_id}")
 
@@ -1971,7 +1972,7 @@ class SimulationRunner:
         Returns:
             Operation result dict
         """
-        sim_dir = os.path.join(cls.RUN_STATE_DIR, simulation_id)
+        sim_dir = safe_id_path(cls.RUN_STATE_DIR, simulation_id)
         if not os.path.exists(sim_dir):
             raise ValueError(f"Simulation does not exist: {simulation_id}")
         
@@ -2082,7 +2083,7 @@ class SimulationRunner:
         Returns:
             List of Interview history records
         """
-        sim_dir = os.path.join(cls.RUN_STATE_DIR, simulation_id)
+        sim_dir = safe_id_path(cls.RUN_STATE_DIR, simulation_id)
         
         results = []
         

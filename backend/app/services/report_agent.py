@@ -10,6 +10,7 @@ Features:
 """
 
 import os
+from ..utils.ids import safe_id_path
 import json
 import time
 import re
@@ -1982,7 +1983,7 @@ class ReportManager:
     @classmethod
     def _get_report_folder(cls, report_id: str) -> str:
         """Get the report folder path"""
-        return os.path.join(cls.REPORTS_DIR, report_id)
+        return safe_id_path(cls.REPORTS_DIR, report_id)
     
     @classmethod
     def _ensure_report_folder(cls, report_id: str) -> str:
