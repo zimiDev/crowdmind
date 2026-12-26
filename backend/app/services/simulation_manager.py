@@ -5,6 +5,7 @@ Uses preset scripts plus LLM-generated config parameters
 """
 
 import os
+from ..utils.ids import safe_id_path
 import json
 import shutil
 from typing import Dict, Any, List, Optional
@@ -151,7 +152,7 @@ class SimulationManager:
     
     def _get_simulation_dir(self, simulation_id: str) -> str:
         """Get the simulation data directory"""
-        sim_dir = os.path.join(self.SIMULATION_DATA_DIR, simulation_id)
+        sim_dir = safe_id_path(self.SIMULATION_DATA_DIR, simulation_id)
         os.makedirs(sim_dir, exist_ok=True)
         return sim_dir
     

@@ -4,6 +4,14 @@ All notable changes to SociMorrow are documented here.
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-26
+
+### Security
+- Fixed a critical path traversal: `DELETE /api/report/..` (or `.`) could delete the whole `uploads/` folder, and ids sent in request bodies (e.g. `simulation_id: "../../x"`) could create or read directories outside `uploads/`. Every project, simulation, report and task id is now checked to be a single safe path segment, both on incoming requests (400 on invalid ids) and in the storage path helpers, which refuse any path that leaves its base directory.
+- Regression tests in `backend/tests/test_path_traversal.py`.
+
+Upgrade recommended for everyone running v0.1.0 or v0.1.1, especially on a network-reachable host.
+
 ## [0.1.1] - 2026-12-26
 
 ### Added

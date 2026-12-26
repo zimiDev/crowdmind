@@ -4,6 +4,25 @@ import hmac
 from flask import jsonify, request
 from flask_cors import CORS
 
+from .utils.ids import InvalidIdError, _SEGMENT
+
+
+def _bad_identifier():
+    """Return the first request identifier that is not a single safe path segment."""
+    sources = [request.view_args or {}, request.args]
+    body = request.get_json(silent=True) if request.is_json else None
+    if isinstance(body, dict):
+        sources.append(body)
+    for source in sources:
+        for key, value in source.items():
+            if not (key.endswith("_id") or key == "entity_uuid"):
+                continue
+            if value is None or value == "":
+                continue
+            if not isinstance(value, str) or not _SEGMENT.fullmatch(value):
+                return key
+    return None
+
 
 def configure_security(app):
     allowed = tuple(app.config.get("ALLOWED_ORIGINS", ()))
@@ -21,6 +40,9 @@ def configure_security(app):
                 return jsonify(success=False, error="Origin not allowed"), 403
         if request.method == "OPTIONS":
             return None
+        bad = _bad_identifier()
+        if bad:
+            return jsonify(success=False, error=f"Invalid {bad}"), 400
         username = app.config.get("ACCESS_USERNAME", "")
         password = app.config.get("ACCESS_PASSWORD", "")
         if not username and not password:
@@ -36,6 +58,10 @@ def configure_security(app):
                 "WWW-Authenticate": 'Basic realm="SociMorrow", charset="UTF-8"'
             }
         return None
+
+    @app.errorhandler(InvalidIdError)
+    def invalid_identifier(_error):
+        return jsonify(success=False, error="Invalid identifier"), 400
 
     @app.after_request
     def redact_internal_errors(response):

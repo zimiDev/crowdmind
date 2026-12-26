@@ -4,6 +4,7 @@ Persists project state on the server so the frontend does not pass large payload
 """
 
 import os
+from ..utils.ids import safe_id_path
 import json
 import uuid
 import shutil
@@ -118,7 +119,7 @@ class ProjectManager:
     @classmethod
     def _get_project_dir(cls, project_id: str) -> str:
         """Get the project directory path"""
-        return os.path.join(cls.PROJECTS_DIR, project_id)
+        return safe_id_path(cls.PROJECTS_DIR, project_id)
     
     @classmethod
     def _get_project_meta_path(cls, project_id: str) -> str:
