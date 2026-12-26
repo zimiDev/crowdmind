@@ -2,7 +2,7 @@
   <div class="process-page">
     <!-- Top navigation bar -->
     <nav class="navbar">
-      <div class="nav-brand" @click="goHome"><img src="../assets/logo/crowdmind-logo-dark.svg" alt="CrowdMind" class="brand-logo" /></div>
+      <div class="nav-brand" @click="goHome"><img src="../assets/logo/socimorrow-logo-dark.svg" alt="SociMorrow" class="brand-logo" /></div>
       
       <!-- Center step indicator -->
       <div class="nav-center">

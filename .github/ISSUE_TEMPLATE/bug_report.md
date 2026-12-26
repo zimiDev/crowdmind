@@ -1,6 +1,6 @@
 ---
 name: Bug report
-about: Report a reproducible CrowdMind issue
+about: Report a reproducible SociMorrow issue
 labels: bug
 ---
 
@@ -10,7 +10,7 @@ labels: bug
 
 **Expected / actual result**
 
-**Environment** (OS, Node, Python, CrowdMind commit)
+**Environment** (OS, Node, Python, SociMorrow commit)
 
 **Logs** (redact secrets and document contents)
 

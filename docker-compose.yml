@@ -1,18 +1,18 @@
 services:
-  crowdmind:
+  socimorrow:
     build: .
-    image: crowdmind:latest
+    image: socimorrow:latest
     env_file:
       - .env
     ports:
       - "127.0.0.1:3000:3000"
     restart: unless-stopped
     volumes:
-      - crowdmind-uploads:/app/backend/uploads
+      - socimorrow-uploads:/app/backend/uploads
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:3000/health', timeout=3)"]
       interval: 30s
       timeout: 5s
       retries: 3
 volumes:
-  crowdmind-uploads:
+  socimorrow-uploads:

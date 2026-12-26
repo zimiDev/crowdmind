@@ -11,7 +11,7 @@ from app.config import Config
 def main():
     errors = Config.validate()
     if not Config.ACCESS_USERNAME or not Config.ACCESS_PASSWORD:
-        errors.append("Production requires CROWDMIND_USERNAME and CROWDMIND_PASSWORD.")
+        errors.append("Production requires SOCIMORROW_USERNAME and SOCIMORROW_PASSWORD.")
     if errors:
         raise SystemExit("\n".join(errors))
     if Config.DEBUG:

@@ -1,6 +1,6 @@
 # Contributing
 
-CrowdMind is maintained by zimiDev and adapted from MiroFish; the simulation engine is OASIS. Preserve upstream attribution and the AGPL-3.0 license.
+SociMorrow is maintained by zimiDev and adapted from MiroFish; the simulation engine is OASIS. Preserve upstream attribution and the AGPL-3.0 license.
 
 - Open an issue describing the problem, expected behavior, reproduction and versions.
 - Use Node 20.19+ or 22.12+, Python 3.11/3.12 and uv.

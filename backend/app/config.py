@@ -5,7 +5,7 @@ import secrets
 from dotenv import load_dotenv
 
 # Load the .env file from the project root
-# Path: CrowdMind/.env (relative to backend/app/config.py)
+# Path: SociMorrow/.env (relative to backend/app/config.py)
 project_root_env = os.path.join(os.path.dirname(__file__), '../../.env')
 
 if os.path.exists(project_root_env):
@@ -23,10 +23,10 @@ class Config:
     DEBUG = os.environ.get('FLASK_DEBUG', 'False').lower() == 'true'
     
     # Optional single-operator HTTP Basic authentication. Never expose an unauthenticated instance.
-    ACCESS_USERNAME = os.environ.get('CROWDMIND_USERNAME', '')
-    ACCESS_PASSWORD = os.environ.get('CROWDMIND_PASSWORD', '')
+    ACCESS_USERNAME = os.environ.get('SOCIMORROW_USERNAME', '')
+    ACCESS_PASSWORD = os.environ.get('SOCIMORROW_PASSWORD', '')
     ALLOWED_ORIGINS = tuple(x.strip().rstrip('/') for x in os.environ.get(
-        'CROWDMIND_ALLOWED_ORIGINS', 'http://localhost:3000,http://127.0.0.1:3000'
+        'SOCIMORROW_ALLOWED_ORIGINS', 'http://localhost:3000,http://127.0.0.1:3000'
     ).split(',') if x.strip())
 
     # JSON settings - disable ASCII escaping so non-ASCII characters display directly
@@ -73,13 +73,13 @@ class Config:
         """Validate required configuration"""
         errors: list[str] = []
         if bool(cls.ACCESS_USERNAME) != bool(cls.ACCESS_PASSWORD):
-            errors.append("Set both CROWDMIND_USERNAME and CROWDMIND_PASSWORD, or neither for local use.")
+            errors.append("Set both SOCIMORROW_USERNAME and SOCIMORROW_PASSWORD, or neither for local use.")
         if not cls.LLM_API_KEY:
             errors.append("LLM_API_KEY is not configured")
         if not cls.ZEP_API_KEY:
             errors.append("ZEP_API_KEY is not configured")
         if os.environ.get("ZEP_API_URL"):
-            errors.append("ZEP_API_URL is not supported; CrowdMind connects only to Zep Cloud")
+            errors.append("ZEP_API_URL is not supported; SociMorrow connects only to Zep Cloud")
         if cls.DEBUG:
             import warnings
             warnings.warn("Flask DEBUG mode is enabled. Do not use in production.", RuntimeWarning)

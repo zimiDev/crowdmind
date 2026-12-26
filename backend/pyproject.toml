@@ -1,11 +1,12 @@
 [project]
-name = "crowdmind-backend"
+name = "socimorrow-backend"
 version = "0.1.0"
-description = "CrowdMind - A simple, general-purpose swarm intelligence engine that predicts anything"
+description = "Explore reactions through multi-agent social simulations"
 requires-python = ">=3.11,<3.13"
 license = { text = "AGPL-3.0" }
 authors = [
-    { name = "zimiDev" }
+    { name = "zimiDev" },
+    { name = "MiroFish Team" }
 ]
 
 dependencies = [

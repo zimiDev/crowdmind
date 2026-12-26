@@ -33,7 +33,7 @@ def configure_security(app):
             valid = valid_user and valid_pass
         if not valid:
             return jsonify(success=False, error="Authentication required"), 401, {
-                "WWW-Authenticate": 'Basic realm="CrowdMind", charset="UTF-8"'
+                "WWW-Authenticate": 'Basic realm="SociMorrow", charset="UTF-8"'
             }
         return None
 

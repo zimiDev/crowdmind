@@ -12,7 +12,7 @@ from ..utils.logger import get_logger
 from ..utils.zep_paging import fetch_all_nodes, fetch_all_edges
 from ..utils.zep import call_zep_read_with_retry, get_zep_client
 
-logger = get_logger('crowdmind.zep_entity_reader')
+logger = get_logger('socimorrow.zep_entity_reader')
 
 # For generic return types
 T = TypeVar('T')

@@ -16,8 +16,8 @@ RUN uv venv /app/backend/.venv \
     && uv pip install --python /app/backend/.venv/bin/python -r backend/requirements.txt -r backend/requirements-prod.txt
 COPY backend ./backend
 COPY --from=frontend /src/frontend/dist ./frontend/dist
-RUN useradd -m -u 10001 crowdmind && mkdir -p backend/uploads backend/logs && chown -R crowdmind:crowdmind backend/uploads backend/logs
-USER crowdmind
+RUN useradd -m -u 10001 socimorrow && mkdir -p backend/uploads backend/logs && chown -R socimorrow:socimorrow backend/uploads backend/logs
+USER socimorrow
 WORKDIR /app/backend
 EXPOSE 3000
 CMD ["/app/backend/.venv/bin/python", "serve.py"]
