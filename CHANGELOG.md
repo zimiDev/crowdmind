@@ -26,6 +26,8 @@ All notable changes to SociMorrow are documented here.
 - Home page copy rewritten in plain language; removed unverified claims.
 
 ### Fixed
+- Report agent lost tool parameters when the model (e.g. Gemini) returned a flat tool call (`{"name": ..., "query": ...}`), so searches ran empty ("Zep search query must not be empty"). All common tool-call shapes are now normalized.
+- Server shutdown left a completed simulation's process (kept alive for interviews) running and logged "did not complete cleanup safely". It is now terminated cleanly.
 - Frontend dependencies updated (Vite, axios, vue-i18n and others); `npm audit` reports 0 vulnerabilities.
 - Simulations never reached "completed", so reports could not be generated. The runner now publishes completion while keeping the environment alive for interviews.
 - Short simulations produced no agent activity because the simulated clock started at midnight. It now starts at 08:00, and at least one agent acts per round.

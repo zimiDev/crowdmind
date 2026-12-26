@@ -482,3 +482,58 @@ def test_shutdown_drain_failure_remains_failed_and_retryable(monkeypatch):
         SimulationRunner._cleanup_done = False
         SimulationRunner._graph_memory_enabled.pop(simulation_id, None)
         SimulationRunner._manual_stop_requests.discard(simulation_id)
+
+
+def test_shutdown_ends_completed_simulation_kept_alive_for_interviews(monkeypatch):
+    simulation_id = "sim-completed-interview"
+    state = SimulationRunState(
+        simulation_id=simulation_id,
+        runner_status=RunnerStatus.COMPLETED,
+    )
+    terminated = []
+
+    class Process:
+        def poll(self):
+            return None if not terminated else 0
+
+    monkeypatch.setattr(
+        SimulationRunner,
+        "get_run_state",
+        classmethod(lambda _cls, _simulation_id: state),
+    )
+    monkeypatch.setattr(
+        runner_module.ZepGraphMemoryManager,
+        "get_simulation_ids",
+        classmethod(lambda _cls: []),
+    )
+    monkeypatch.setattr(
+        runner_module.ZepGraphMemoryManager,
+        "get_updater",
+        classmethod(lambda _cls, _simulation_id: None),
+    )
+    monkeypatch.setattr(
+        SimulationRunner,
+        "_terminate_process",
+        classmethod(lambda _cls, _process, sim_id, timeout=10: terminated.append(sim_id)),
+    )
+    monkeypatch.setattr(
+        SimulationRunner,
+        "stop_simulation",
+        classmethod(
+            lambda _cls, _simulation_id: (_ for _ in ()).throw(
+                AssertionError("stop_simulation must not be called for a completed run")
+            )
+        ),
+    )
+
+    SimulationRunner._cleanup_done = False
+    SimulationRunner._processes[simulation_id] = Process()
+    try:
+        SimulationRunner.cleanup_all_simulations()
+        assert terminated == [simulation_id]
+        assert simulation_id not in SimulationRunner._processes
+        assert state.runner_status == RunnerStatus.COMPLETED
+        assert SimulationRunner._cleanup_done is True
+    finally:
+        SimulationRunner._cleanup_done = False
+        SimulationRunner._processes.pop(simulation_id, None)

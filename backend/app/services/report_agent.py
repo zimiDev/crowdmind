@@ -1085,7 +1085,8 @@ class ReportAgent:
         for match in re.finditer(xml_pattern, response, re.DOTALL):
             try:
                 call_data = json.loads(match.group(1))
-                tool_calls.append(call_data)
+                if isinstance(call_data, dict):
+                    tool_calls.append(self._normalize_tool_call(call_data))
             except json.JSONDecodeError:
                 pass
 
@@ -1117,16 +1118,40 @@ class ReportAgent:
 
         return tool_calls
 
+    @staticmethod
+    def _normalize_tool_call(data: dict) -> dict:
+        """Normalize a tool call to {"name": ..., "parameters": {...}}.
+
+        Accepts {"name"|"tool": ..., "parameters"|"params"|"arguments": {...}} and the
+        flat form some models (e.g. Gemini) emit: {"name": "quick_search", "query": "..."},
+        where every key other than the name is a parameter.
+        """
+        data = dict(data)
+        name = data.pop("name", None) or data.pop("tool", None)
+        params = None
+        for key in ("parameters", "params", "arguments", "args"):
+            if key in data:
+                params = data.pop(key)
+                break
+        if isinstance(params, str):
+            try:
+                params = json.loads(params)
+            except json.JSONDecodeError:
+                params = None
+        if not isinstance(params, dict):
+            params = {}
+        # Flat form: remaining keys are parameters (explicit parameters win)
+        for key, value in data.items():
+            params.setdefault(key, value)
+        return {"name": name, "parameters": params}
+
     def _is_valid_tool_call(self, data: dict) -> bool:
-        """Check whether the parsed JSON is a valid tool call"""
-        # Support both key sets {"name": ..., "parameters": ...} and {"tool": ..., "params": ...}
+        """Check whether the parsed JSON is a valid tool call (normalizes it in place)"""
         tool_name = data.get("name") or data.get("tool")
         if tool_name and tool_name in self.VALID_TOOL_NAMES:
-            # Normalize the keys to name / parameters
-            if "tool" in data:
-                data["name"] = data.pop("tool")
-            if "params" in data and "parameters" not in data:
-                data["parameters"] = data.pop("params")
+            normalized = self._normalize_tool_call(data)
+            data.clear()
+            data.update(normalized)
             return True
         return False
     

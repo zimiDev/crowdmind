@@ -1562,6 +1562,28 @@ class SimulationRunner:
                             RunnerStatus.STOPPING,
                         )
 
+                if (
+                    state.runner_status == RunnerStatus.COMPLETED
+                    and updater is None
+                ):
+                    # A completed simulation keeps its process alive only to
+                    # answer interviews. Nothing is left to finalize, so
+                    # stop_simulation() would reject it ("not running");
+                    # just end the process and release its resources.
+                    if process is not None and process.poll() is None:
+                        cls._terminate_process(process, simulation_id, timeout=5)
+                    cls._processes.pop(simulation_id, None)
+                    cls._action_queues.pop(simulation_id, None)
+                    cls._monitor_threads.pop(simulation_id, None)
+                    for file_map in (cls._stdout_files, cls._stderr_files):
+                        file_handle = file_map.pop(simulation_id, None)
+                        if file_handle:
+                            try:
+                                file_handle.close()
+                            except Exception:
+                                pass
+                    continue
+
                 needs_finalization = bool(
                     (process is not None and process.poll() is None)
                     or updater is not None
