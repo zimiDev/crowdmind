@@ -4,6 +4,8 @@ All notable changes to SociMorrow are documented here.
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-26
+
 ### Added
 - `NOTICE` file crediting the original MiroFish authors.
 - API-key-free deterministic browser sandbox with scenario comparison, opinion distributions, agent inspection, round history and a reproducible micro-benchmark.
@@ -24,6 +26,7 @@ All notable changes to SociMorrow are documented here.
 - Home page copy rewritten in plain language; removed unverified claims.
 
 ### Fixed
+- Frontend dependencies updated (Vite, axios, vue-i18n and others); `npm audit` reports 0 vulnerabilities.
 - Simulations never reached "completed", so reports could not be generated. The runner now publishes completion while keeping the environment alive for interviews.
 - Short simulations produced no agent activity because the simulated clock started at midnight. It now starts at 08:00, and at least one agent acts per round.
 - Simulations failed with `cannot import name 'FastMCP'`: pinned `mcp<2`, required by camel-ai.
