@@ -4,6 +4,7 @@
     <nav class="navbar">
       <div class="nav-brand"><img src="../assets/logo/socimorrow-logo-dark.svg" alt="SociMorrow" class="brand-logo" /></div>
       <div class="nav-links">
+        <a href="/demo/" class="sandbox-link">Interactive demo</a>
         <LanguageSwitcher />
       </div>
     </nav>
@@ -415,6 +416,8 @@ const launch = () => {
 </script>
 
 <style scoped>
+.sandbox-link { color: #73dec8; text-decoration: none; font-size: 13px; font-weight: 600; margin-right: 12px; }
+.sandbox-link:hover { text-decoration: underline; }
 
 .home-container {
   min-height: 100vh;

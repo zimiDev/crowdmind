@@ -1,6 +1,7 @@
 """\nConfiguration management\nLoads configuration from the .env file in the project root\n"""
 
 import os
+import secrets
 from dotenv import load_dotenv
 
 # Load the .env file from the project root
@@ -8,19 +9,28 @@ from dotenv import load_dotenv
 project_root_env = os.path.join(os.path.dirname(__file__), '../../.env')
 
 if os.path.exists(project_root_env):
-    load_dotenv(project_root_env, override=True)
+    load_dotenv(project_root_env, override=False)
 else:
     # If there is no .env in the root, try loading environment variables (for production)
-    load_dotenv(override=True)
+    load_dotenv(override=False)
 
 
 class Config:
     """Flask configuration class"""
     
     # Flask settings
-    SECRET_KEY = os.environ.get('SECRET_KEY', 'socimorrow-secret-key')
+    SECRET_KEY = os.environ.get('SECRET_KEY', secrets.token_hex(32))
     DEBUG = os.environ.get('FLASK_DEBUG', 'False').lower() == 'true'
     
+    # Optional single-operator HTTP Basic authentication. Never expose an unauthenticated instance.
+    ACCESS_USERNAME = os.environ.get('SOCIMORROW_USERNAME', '')
+    ACCESS_PASSWORD = os.environ.get('SOCIMORROW_PASSWORD', '')
+    _FRONTEND_PORT = os.environ.get('FRONTEND_PORT', '3000')
+    ALLOWED_ORIGINS = tuple(x.strip().rstrip('/') for x in os.environ.get(
+        'SOCIMORROW_ALLOWED_ORIGINS',
+        f'http://localhost:{_FRONTEND_PORT},http://127.0.0.1:{_FRONTEND_PORT}'
+    ).split(',') if x.strip())
+
     # JSON settings - disable ASCII escaping so non-ASCII characters display directly
     JSON_AS_ASCII = False
     
@@ -64,6 +74,8 @@ class Config:
     def validate(cls) -> list[str]:
         """Validate required configuration"""
         errors: list[str] = []
+        if bool(cls.ACCESS_USERNAME) != bool(cls.ACCESS_PASSWORD):
+            errors.append("Set both SOCIMORROW_USERNAME and SOCIMORROW_PASSWORD, or neither for local use.")
         if not cls.LLM_API_KEY:
             errors.append("LLM_API_KEY is not configured")
         if not cls.ZEP_API_KEY:

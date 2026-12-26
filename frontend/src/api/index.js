@@ -3,7 +3,7 @@ import i18n from '../i18n'
 
 // Create the axios instance
 const service = axios.create({
-  baseURL: import.meta.env.VITE_API_BASE_URL || 'http://localhost:5001',
+  baseURL: import.meta.env.VITE_API_BASE_URL || '',
   timeout: 300000, // 5-minute timeout (ontology generation may take a while)
   headers: {
     'Content-Type': 'application/json'

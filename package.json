@@ -3,13 +3,14 @@
   "version": "0.1.0",
   "author": "zimiDev",
   "license": "AGPL-3.0",
-  "description": "SociMorrow - A simple, general-purpose swarm intelligence engine that predicts anything",
+  "description": "Explore reactions through multi-agent social simulations",
   "scripts": {
     "setup": "npm install && cd frontend && npm install",
     "setup:backend": "cd backend && uv sync",
-    "setup:all": "npm run setup && npm run setup:backend",
+    "setup:model": "cd backend && uv run python -c \"from huggingface_hub import snapshot_download; snapshot_download('Twitter/twhin-bert-base')\"",
+    "setup:all": "npm run setup && npm run setup:backend && npm run setup:model",
     "dev": "concurrently --kill-others -n \"backend,frontend\" -c \"green,cyan\" \"npm run backend\" \"npm run frontend\"",
-    "backend": "cd backend && uv run python run.py",
+    "backend": "cd backend && uv run --no-sync python run.py",
     "frontend": "cd frontend && npm run dev",
     "build": "cd frontend && npm run build"
   },
@@ -17,6 +18,6 @@
     "concurrently": "^9.2.4"
   },
   "engines": {
-    "node": ">=18.0.0"
+    "node": "^20.19.0 || >=22.12.0"
   }
 }

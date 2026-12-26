@@ -1,0 +1,16 @@
+SociMorrow
+Modifications Copyright (C) 2026 zimiDev (Azimjon Yusupov)
+
+This program is a modified version of MiroFish.
+  Original work: MiroFish, by the MiroFish Team
+  Source:        https://github.com/666ghj/MiroFish
+  License:       GNU Affero General Public License v3.0
+
+The original authors retain copyright in their work. SociMorrow was first
+modified and released on 2026-12-25; CHANGELOG.md lists the changes.
+
+The simulation engine is OASIS by CAMEL-AI:
+  https://github.com/camel-ai/oasis
+
+SociMorrow as a whole is licensed under the GNU Affero General Public
+License v3.0. See LICENSE.

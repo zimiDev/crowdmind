@@ -1,11 +1,12 @@
 [project]
 name = "socimorrow-backend"
 version = "0.1.0"
-description = "SociMorrow - A simple, general-purpose swarm intelligence engine that predicts anything"
+description = "Explore reactions through multi-agent social simulations"
 requires-python = ">=3.11,<3.13"
 license = { text = "AGPL-3.0" }
 authors = [
-    { name = "zimiDev" }
+    { name = "zimiDev" },
+    { name = "MiroFish Team" }
 ]
 
 dependencies = [
@@ -34,6 +35,10 @@ dependencies = [
     # Utilities
     "python-dotenv>=1.0.0",
     "pydantic>=2.0.0",
+
+    # Pulled in by camel-oasis; listed here so uv installs the CPU build on Linux
+    # (the PyPI build adds several GB of NVIDIA CUDA libraries that SociMorrow does not need)
+    "torch>=2.4",
 ]
 
 [project.optional-dependencies]
@@ -55,3 +60,13 @@ dev = [
 
 [tool.hatch.build.targets.wheel]
 packages = ["app"]
+
+[tool.uv.sources]
+torch = [
+    { index = "pytorch-cpu", marker = "sys_platform == 'linux' or sys_platform == 'win32'" },
+]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true

@@ -5,10 +5,20 @@ All notable changes to SociMorrow are documented here.
 ## [Unreleased]
 
 ### Added
+- `NOTICE` file crediting the original MiroFish authors.
+- API-key-free deterministic browser sandbox with scenario comparison, opinion distributions, agent inspection, round history and a reproducible micro-benchmark.
+- Single-operator authentication, configurable CORS allowlist, API error redaction, production same-origin WSGI serving and security tests.
+- Launch materials, a separate opt-in Pages demo workflow and contributor instructions.
 - Home page: "Try an example" button with a sample document and question, guidance text for uploads and questions, example question chips, and an inline warning for unclear questions.
 - README rewritten with a plain-language overview, quick start, provider examples (Gemini, OpenAI, Claude, Ollama) and troubleshooting. The logo now adapts to GitHub's dark theme.
 
 ### Changed
+- Easier setup: `npm run setup:all` now installs the CPU build of PyTorch on Linux and Windows straight from the lock file (no multi-GB NVIDIA CUDA download, no separate CPU script) and pre-downloads the agent model (`npm run setup:model`).
+- `.env.example` is ready for free Google Gemini; only two keys need to be pasted. Optional settings are commented out.
+- Ports are configurable with `FLASK_PORT` / `FRONTEND_PORT` in `.env`; the dev proxy and the allowed origins follow them.
+- Aligned Node.js requirements with Vite 7; CI uses Node 22 and an explicit CPU torch install.
+- Docker builds static frontend assets and serves them with Waitress instead of development servers.
+- Clarified the exploratory nature of simulation outputs and upstream attribution.
 - Renamed the project (formerly CrowdMind) to SociMorrow (Social + Tomorrow): new name, orbit logo and icon.
 - New dark SociMorrow theme across the whole app.
 - Home page copy rewritten in plain language; removed unverified claims.

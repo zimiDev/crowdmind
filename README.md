@@ -22,7 +22,7 @@ Upload a document, ask a question, and let a crowd of AI agents debate it on sim
 
 ## ✨ What is SociMorrow?
 
-SociMorrow turns a document into a small simulated society. It is an exploratory research prototype: agent-generated scenarios are not empirically validated forecasts or evidence of actual public opinion.
+SociMorrow turns a document into a small simulated society. It is an exploratory research prototype: the personas are not representative samples of real people, and the results are not validated forecasts or evidence of actual public opinion.
 
 **Example:** you upload a news article about a city raising bus fares and ask:
 
@@ -37,6 +37,17 @@ SociMorrow then:
 - lets you chat with any agent afterwards ("Why did you criticize the mayor?")
 
 **Use it for:** testing an announcement before publishing it, anticipating public reaction to a policy or price change, exploring scenarios in a story, or studying how opinions spread.
+
+## Try the interactive sandbox (no API keys)
+
+The browser-only sandbox compares two fictional scenarios, displays opinion distributions and lets you inspect eight personas over five rounds. It is a **deterministic rule-based illustration**, not the LLM-powered production simulation or a forecast.
+
+```bash
+python -m http.server 8080 --directory frontend/public/demo
+# Visit http://localhost:8080
+```
+
+The demo can also be opened at `/demo/` while running the app. Maintainers can deploy it through GitHub Pages: configure Pages to use GitHub Actions, then run **Publish interactive demo**. See [launch notes](docs/launch/README.md) and the [32-second screenshot walkthrough](docs/launch/walkthrough.mp4).
 
 ## 📸 Screenshots
 
@@ -59,7 +70,7 @@ This screenshot walkthrough is a preview of the workflow, not a hosted live simu
 
 | Tool | Version |
 |------|---------|
-| Node.js | 18+ |
+| Node.js | 20.19+ or 22.12+ |
 | Python | 3.11 or 3.12 |
 | [uv](https://docs.astral.sh/uv/) | latest |
 
@@ -76,10 +87,10 @@ cd socimorrow
 cp .env.example .env
 ```
 
-You need two keys:
+Open `.env` and paste two keys (everything else can stay as it is):
 
-- **An LLM key.** Any OpenAI-compatible provider works. For a free start, use Google Gemini (see [Configuration](#-configuration)).
-- **A Zep key** for the agents' memory graph. Free at [app.getzep.com](https://app.getzep.com/).
+- **`LLM_API_KEY`**: the file is already set up for free Google Gemini; get a key at [aistudio.google.com/apikey](https://aistudio.google.com/apikey). Any OpenAI-compatible provider works (see [Configuration](#-configuration)).
+- **`ZEP_API_KEY`**: for the agents' memory graph. Free at [app.getzep.com](https://app.getzep.com/).
 
 ### 4. Install and run
 
@@ -90,8 +101,9 @@ npm run dev         # starts the backend and the frontend
 
 Open **http://localhost:3000**.
 
-> 💡 On Linux without an NVIDIA GPU, install the CPU build of PyTorch first to avoid a multi-GB download:
-> `cd backend && uv pip install torch --index-url https://download.pytorch.org/whl/cpu`
+> 💡 `setup:all` installs the CPU build of PyTorch on Linux and Windows (no multi-GB CUDA download) and pre-downloads the ~1 GB agent model, so the first simulation starts right away.
+>
+> Port 3000 or 5001 busy? Set `FRONTEND_PORT` / `FLASK_PORT` in `.env`.
 
 ### 5. Run your first simulation
 
@@ -179,7 +191,7 @@ cp .env.example .env   # fill in your keys
 docker compose up -d --build
 ```
 
-Frontend on port `3000`, backend on port `5001`.
+The production container serves the built frontend and API from the same origin on port `3000`, bound to localhost by default. Set both `SOCIMORROW_USERNAME` and `SOCIMORROW_PASSWORD` in `.env`. For remote use, place it behind HTTPS. It is a single-operator app, not a multi-tenant service.
 
 ## 🛠 Troubleshooting
 
@@ -187,8 +199,8 @@ Frontend on port `3000`, backend on port `5001`.
 |---------|-----|
 | Backend exits with `LLM_API_KEY is not configured` | Fill in `.env` (see [Configuration](#-configuration)). |
 | Simulation fails with `cannot import name 'FastMCP'` | Reinstall dependencies: `cd backend && uv sync` (requires `mcp<2`). |
-| First simulation is stuck at round 0 | The first run downloads a ~1 GB model (`Twitter/twhin-bert-base`) from Hugging Face. Pre-download it: `cd backend && uv run python -c "from huggingface_hub import snapshot_download; snapshot_download('Twitter/twhin-bert-base')"` |
-| Port 3000 is already in use | `cd frontend && npx vite --port 3001` |
+| First simulation is stuck at round 0 | `npm run setup:all` pre-downloads the ~1 GB model (`Twitter/twhin-bert-base`). If you skipped it, run `npm run setup:model`. |
+| Port 3000 or 5001 is already in use | Set `FRONTEND_PORT=3001` and/or `FLASK_PORT=5002` in `.env`, then `npm run dev` again. |
 | `429` / rate-limit errors | Free-tier limit reached. Use fewer rounds or wait a minute. |
 | `503` model overloaded (Gemini) | Switch `LLM_MODEL_NAME` to another model, e.g. `gemini-2.5-flash`. |
 
@@ -209,9 +221,26 @@ socimorrow/
 ## 🧪 Testing
 
 ```bash
-cd backend && uv run python -m pytest tests -q
-cd frontend && npm run build
+(cd backend && uv run --no-sync python -m pytest tests -q)
+(cd frontend && npm test && npm run build)
 ```
+
+### Sandbox benchmark
+
+```bash
+node frontend/tests/benchmark.mjs 1000
+```
+
+Reports local runtime for the tiny deterministic comparison only; it does not measure OASIS, Zep or LLM latency or forecasting accuracy.
+
+## Security and responsible use
+
+- Keep the development service on loopback. The Docker deployment uses an authenticated single-process WSGI server.
+- Use a strong operator password, HTTPS for remote access, and a trusted reverse proxy with rate limits.
+- Uploaded material and generated agent interactions may be processed by configured LLM and Zep providers. Do not upload sensitive material without authorization.
+- Avoid presenting synthetic opinions as evidence of actual public sentiment.
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for test and contribution guidance.
 
 ## 👤 Author
 
@@ -219,6 +248,6 @@ Maintained by **[zimiDev (Azimjon Yusupov)](https://github.com/zimiDev)** · [Po
 
 ## 📄 License
 
-© 2026 [zimiDev](https://github.com/zimiDev). Licensed under the [GNU AGPL-3.0](./LICENSE).
+SociMorrow modifications © 2026 [zimiDev](https://github.com/zimiDev). Original work © the MiroFish Team. Licensed under the [GNU AGPL-3.0](./LICENSE); see [NOTICE](./NOTICE) for attribution.
 
 SociMorrow is based on [MiroFish](https://github.com/666ghj/MiroFish). Its simulation engine is [OASIS](https://github.com/camel-ai/oasis) by CAMEL-AI.

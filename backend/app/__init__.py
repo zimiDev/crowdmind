@@ -10,7 +10,7 @@ import warnings
 warnings.filterwarnings("ignore", message=".*resource_tracker.*")
 
 from flask import Flask, request
-from flask_cors import CORS
+from .security import configure_security
 
 from .config import Config
 from .utils.logger import setup_logger, get_logger
@@ -40,7 +40,7 @@ def create_app(config_class=Config):
         logger.info("=" * 50)
     
     # Enable CORS
-    CORS(app, resources={r"/api/*": {"origins": "*"}})
+    configure_security(app)
     
     # Register simulation process cleanup (ensures all simulation processes are terminated on shutdown)
     from .services.simulation_runner import SimulationRunner
@@ -53,8 +53,6 @@ def create_app(config_class=Config):
     def log_request():
         logger = get_logger('socimorrow.request')
         logger.debug(f"Request: {request.method} {request.path}")
-        if request.content_type and 'json' in request.content_type:
-            logger.debug(f"Request body: {request.get_json(silent=True)}")
     
     @app.after_request
     def log_response(response):

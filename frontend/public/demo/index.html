@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Explore an illustrative multi-agent scenario comparison without API keys.">
+<title>SociMorrow — Interactive demo</title>
+<link rel="stylesheet" href="./style.css">
+</head><body>
+<header><a class="brand" href="https://github.com/zimiDev/socimorrow"><span class="logo">◈</span> SociMorrow</a><a class="link" href="https://github.com/zimiDev/socimorrow">GitHub ↗</a></header>
+<main>
+<section class="hero"><p class="eyebrow">INTERACTIVE SANDBOX</p><h1>Explore how a crowd<br>might react.</h1><p>Compare two fictional scenarios and watch eight simulated personas change their positions over five rounds.</p><p class="notice">Illustrative rule-based simulation · No AI or external APIs · Not a prediction of real people</p></section>
+<section class="panel controls"><label>Scenario<select id="scenario"><option value="transit">City bus fares</option><option value="product">Subscription pricing</option></select></label><button id="run">Run comparison</button><button id="reset" class="secondary">Reset</button><p id="document"></p></section>
+<section class="panel"><div class="sectionhead"><div><p class="eyebrow">OBSERVATION</p><h2>Opinion distribution</h2></div><span id="status" aria-live="polite">Ready</span></div>
+<div class="legend"><span><i class="support"></i>Support</span><span><i class="undecided"></i>Undecided</span><span><i class="oppose"></i>Oppose</span></div><div id="comparison" class="comparison"></div></section>
+<section class="panel"><div class="sectionhead"><div><p class="eyebrow">PERSONAS</p><h2>Agent perspectives</h2></div><label>Inspect<select id="variant"><option value="0">Scenario A</option><option value="1">Scenario B</option></select></label></div><div id="agents" class="agents"></div></section>
+<section class="panel"><h2>Round-by-round comparison</h2><div id="history" class="history"></div><p class="fine">The same seeded random sequence is used for both variants. Stances derive from preset persona scores and a simple peer-influence rule. Results are synthetic, not validated predictions.</p></section>
+<footer><a href="https://github.com/zimiDev/socimorrow">Explore the full LLM-powered app on GitHub ↗</a><p>Based on MiroFish and OASIS · AGPL-3.0</p></footer>
+</main>
+<script type="module" src="./app.mjs"></script>
+</body></html>
