@@ -14,7 +14,7 @@ Upload a document, ask a question, and let a crowd of AI agents debate it on sim
 ![Vue 3](https://img.shields.io/badge/vue-3-42b883)
 ![Release](https://img.shields.io/github/v/release/zimiDev/socimorrow)
 
-[Quick start](#-quick-start) · [How it works](#-how-it-works) · [Configuration](#-configuration) · [Troubleshooting](#-troubleshooting)
+[Live sandbox](https://zimidev.github.io/socimorrow/) · [Quick start](#-quick-start) · [How it works](#-how-it-works) · [Configuration](#-configuration) · [Troubleshooting](#-troubleshooting)
 
 </div>
 
@@ -39,6 +39,8 @@ SociMorrow then:
 **Use it for:** testing an announcement before publishing it, anticipating public reaction to a policy or price change, exploring scenarios in a story, or studying how opinions spread.
 
 ## Try the interactive sandbox (no API keys)
+
+**[Try the live sandbox](https://zimidev.github.io/socimorrow/)** — no installation or credentials required.
 
 The browser-only sandbox compares two fictional scenarios, displays opinion distributions and lets you inspect eight personas over five rounds. It is a **deterministic rule-based illustration**, not the LLM-powered production simulation or a forecast.
 
