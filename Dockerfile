@@ -1,6 +1,6 @@
 # Supported platform: linux/amd64 only. camel-ai pins psutil<6, and psutil 5.9.8 ships
 # no aarch64 Linux wheel, so arm64 would need a compiler toolchain and is not tested.
-FROM node:22-bookworm-slim AS frontend
+FROM node:26-bookworm-slim AS frontend
 WORKDIR /src
 COPY frontend/package*.json ./frontend/
 RUN npm ci --prefix frontend
