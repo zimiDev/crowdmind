@@ -26,6 +26,9 @@ dependencies = [
     "camel-ai==0.2.78",
     "mcp>=1.24,<2",
     
+    # Production WSGI server (serve.py; single process, simulation state is process-local)
+    "waitress>=3.0.2",
+
     # File processing
     "PyMuPDF>=1.24.0",
     # Encoding detection (supports non-UTF-8 text files)
@@ -39,13 +42,6 @@ dependencies = [
     # Pulled in by camel-oasis; listed here so uv installs the CPU build on Linux
     # (the PyPI build adds several GB of NVIDIA CUDA libraries that SociMorrow does not need)
     "torch>=2.4",
-]
-
-[project.optional-dependencies]
-dev = [
-    "pytest>=8.0.0",
-    "pytest-asyncio>=0.23.0",
-    "pipreqs>=0.5.0",
 ]
 
 [build-system]
@@ -70,3 +66,12 @@ torch = [
 name = "pytorch-cpu"
 url = "https://download.pytorch.org/whl/cpu"
 explicit = true
+
+# camel-oasis 0.2.5 / unstructured 0.13.7 hold these back on versions with known advisories.
+# Forced to patched releases; verified with the test suite and an OASIS/CAMEL import smoke test.
+[tool.uv]
+override-dependencies = [
+    "pillow>=13.0.0",
+    "nltk>=3.10.4",
+    "pypdf>=7.2.0",
+]

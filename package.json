@@ -12,7 +12,9 @@
     "dev": "concurrently --kill-others -n \"backend,frontend\" -c \"green,cyan\" \"npm run backend\" \"npm run frontend\"",
     "backend": "cd backend && uv run --no-sync python run.py",
     "frontend": "cd frontend && npm run dev",
-    "build": "cd frontend && npm run build"
+    "build": "cd frontend && npm run build",
+    "test": "cd backend && uv run --no-sync python -m pytest tests -q && cd ../frontend && npm test",
+    "serve": "npm run build && cd backend && uv run --no-sync python serve.py"
   },
   "devDependencies": {
     "concurrently": "^9.2.4"

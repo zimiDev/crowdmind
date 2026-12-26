@@ -5,7 +5,6 @@ Uses preset scripts plus LLM-generated config parameters
 """
 
 import os
-from ..utils.ids import safe_id_path
 import json
 import shutil
 from typing import Dict, Any, List, Optional
@@ -15,6 +14,10 @@ from enum import Enum
 
 from ..config import Config
 from ..utils.logger import get_logger
+from ..utils.ids import InvalidIdError, safe_id_path
+from ..utils.errors import PublicError, safe_error_message
+from ..utils.atomic_write import write_json_atomic, write_text_atomic
+from .analytics.usage import track
 from .zep_entity_reader import ZepEntityReader, FilteredEntities
 from .oasis_profile_generator import OasisProfileGenerator, OasisAgentProfile
 from .simulation_config_generator import SimulationConfigGenerator, SimulationParameters
@@ -30,7 +33,6 @@ class SimulationStatus(str, Enum):
     READY = "ready"
     RUNNING = "running"
     STOPPING = "stopping"
-    PAUSED = "paused"
     STOPPED = "stopped"      # Simulation stopped manually
     COMPLETED = "completed"  # Simulation finished naturally
     FAILED = "failed"
@@ -150,21 +152,21 @@ class SimulationManager:
         # In-memory cache of simulation states
         self._simulations: Dict[str, SimulationState] = {}
     
-    def _get_simulation_dir(self, simulation_id: str) -> str:
+    def _get_simulation_dir(self, simulation_id: str, create: bool = False) -> str:
         """Get the simulation data directory"""
         sim_dir = safe_id_path(self.SIMULATION_DATA_DIR, simulation_id)
-        os.makedirs(sim_dir, exist_ok=True)
+        if create:
+            os.makedirs(sim_dir, exist_ok=True)
         return sim_dir
     
     def _save_simulation_state(self, state: SimulationState):
         """Save simulation state to file"""
-        sim_dir = self._get_simulation_dir(state.simulation_id)
+        sim_dir = self._get_simulation_dir(state.simulation_id, create=True)
         state_file = os.path.join(sim_dir, "state.json")
         
         state.updated_at = datetime.now().isoformat()
         
-        with open(state_file, 'w', encoding='utf-8') as f:
-            json.dump(state.to_dict(), f, ensure_ascii=False, indent=2)
+        write_json_atomic(state_file, state.to_dict())
         
         self._simulations[state.simulation_id] = state
     
@@ -173,35 +175,42 @@ class SimulationManager:
         if simulation_id in self._simulations:
             return self._simulations[simulation_id]
         
-        sim_dir = self._get_simulation_dir(simulation_id)
+        try:
+            sim_dir = self._get_simulation_dir(simulation_id)
+        except InvalidIdError:
+            return None
         state_file = os.path.join(sim_dir, "state.json")
         
         if not os.path.exists(state_file):
             return None
         
-        with open(state_file, 'r', encoding='utf-8') as f:
-            data = json.load(f)
+        try:
+            with open(state_file, 'r', encoding='utf-8') as f:
+                data = json.load(f)
         
-        state = SimulationState(
-            simulation_id=simulation_id,
-            project_id=data.get("project_id", ""),
-            graph_id=data.get("graph_id", ""),
-            enable_twitter=data.get("enable_twitter", True),
-            enable_reddit=data.get("enable_reddit", True),
-            status=SimulationStatus(data.get("status", "created")),
-            entities_count=data.get("entities_count", 0),
-            profiles_count=data.get("profiles_count", 0),
-            entity_types=data.get("entity_types", []),
-            profiles_generated=data.get("profiles_generated", False),
-            config_generated=data.get("config_generated", False),
-            config_reasoning=data.get("config_reasoning", ""),
-            current_round=data.get("current_round", 0),
-            twitter_status=data.get("twitter_status", "not_started"),
-            reddit_status=data.get("reddit_status", "not_started"),
-            created_at=data.get("created_at", datetime.now().isoformat()),
-            updated_at=data.get("updated_at", datetime.now().isoformat()),
-            error=data.get("error"),
-        )
+            state = SimulationState(
+                simulation_id=simulation_id,
+                project_id=data.get("project_id", ""),
+                graph_id=data.get("graph_id", ""),
+                enable_twitter=data.get("enable_twitter", True),
+                enable_reddit=data.get("enable_reddit", True),
+                status=SimulationStatus(data.get("status", "created")),
+                entities_count=data.get("entities_count", 0),
+                profiles_count=data.get("profiles_count", 0),
+                entity_types=data.get("entity_types", []),
+                profiles_generated=data.get("profiles_generated", False),
+                config_generated=data.get("config_generated", False),
+                config_reasoning=data.get("config_reasoning", ""),
+                current_round=data.get("current_round", 0),
+                twitter_status=data.get("twitter_status", "not_started"),
+                reddit_status=data.get("reddit_status", "not_started"),
+                created_at=data.get("created_at", datetime.now().isoformat()),
+                updated_at=data.get("updated_at", datetime.now().isoformat()),
+                error=data.get("error"),
+            )
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            logger.error("Unreadable simulation state: %s", simulation_id)
+            return None
         
         self._simulations[simulation_id] = state
         return state
@@ -286,7 +295,7 @@ class SimulationManager:
             state.config_reasoning = ""
             self._save_simulation_state(state)
             
-            sim_dir = self._get_simulation_dir(simulation_id)
+            sim_dir = self._get_simulation_dir(simulation_id, create=True)
             
             # ========== Stage 1: read and filter entities ==========
             if progress_callback:
@@ -297,11 +306,12 @@ class SimulationManager:
             if progress_callback:
                 progress_callback("reading", 30, t('progress.readingNodeData'))
             
-            filtered = reader.filter_defined_entities(
-                graph_id=state.graph_id,
-                defined_entity_types=defined_entity_types,
-                enrich_with_edges=True
-            )
+            with track("graph_read", simulation_id=simulation_id):
+                filtered = reader.filter_defined_entities(
+                    graph_id=state.graph_id,
+                    defined_entity_types=defined_entity_types,
+                    enrich_with_edges=True
+                )
             
             state.entities_count = filtered.filtered_count
             state.entity_types = list(filtered.entity_types)
@@ -318,7 +328,7 @@ class SimulationManager:
                 state.status = SimulationStatus.FAILED
                 state.error = "No matching entities found. Check that the graph was built correctly"
                 self._save_simulation_state(state)
-                raise ValueError(state.error)
+                raise PublicError(state.error)
             
             # ========== Stage 2: generate Agent Profiles ==========
             total_entities = len(filtered.entities)
@@ -355,15 +365,16 @@ class SimulationManager:
                 realtime_output_path = os.path.join(sim_dir, "twitter_profiles.csv")
                 realtime_platform = "twitter"
             
-            profiles = generator.generate_profiles_from_entities(
-                entities=filtered.entities,
-                use_llm=use_llm_for_profiles,
-                progress_callback=profile_progress,
-                graph_id=state.graph_id,  # Pass graph_id for Zep retrieval
-                parallel_count=parallel_profile_count,  # Number generated in parallel
-                realtime_output_path=realtime_output_path,  # Real-time save path
-                output_platform=realtime_platform  # Output format
-            )
+            with track("profiles", simulation_id=simulation_id):
+                profiles = generator.generate_profiles_from_entities(
+                    entities=filtered.entities,
+                    use_llm=use_llm_for_profiles,
+                    progress_callback=profile_progress,
+                    graph_id=state.graph_id,  # Pass graph_id for Zep retrieval
+                    parallel_count=parallel_profile_count,  # Number generated in parallel
+                    realtime_output_path=realtime_output_path,  # Real-time save path
+                    output_platform=realtime_platform  # Output format
+                )
             
             state.profiles_count = len(profiles)
             state.profiles_generated = len(profiles) > 0
@@ -421,16 +432,17 @@ class SimulationManager:
                     total=3
                 )
             
-            sim_params = config_generator.generate_config(
-                simulation_id=simulation_id,
-                project_id=state.project_id,
-                graph_id=state.graph_id,
-                simulation_requirement=simulation_requirement,
-                document_text=document_text,
-                entities=filtered.entities,
-                enable_twitter=state.enable_twitter,
-                enable_reddit=state.enable_reddit
-            )
+            with track("config", simulation_id=simulation_id):
+                sim_params = config_generator.generate_config(
+                    simulation_id=simulation_id,
+                    project_id=state.project_id,
+                    graph_id=state.graph_id,
+                    simulation_requirement=simulation_requirement,
+                    document_text=document_text,
+                    entities=filtered.entities,
+                    enable_twitter=state.enable_twitter,
+                    enable_reddit=state.enable_reddit
+                )
             
             if progress_callback:
                 progress_callback(
@@ -442,8 +454,12 @@ class SimulationManager:
             
             # Save the config file
             config_path = os.path.join(sim_dir, "simulation_config.json")
-            with open(config_path, 'w', encoding='utf-8') as f:
-                f.write(sim_params.to_json())
+            profile_fallbacks = sum(
+                getattr(p, "generated_by", None) == "rule_fallback" for p in profiles
+            )
+            if profile_fallbacks:
+                sim_params.fallbacks.append(f"profiles:{profile_fallbacks}")
+            write_text_atomic(config_path, sim_params.to_json())
             
             state.config_generated = True
             state.config_reasoning = sim_params.generation_reasoning
@@ -469,17 +485,43 @@ class SimulationManager:
             return state
             
         except Exception as e:
-            logger.error(f"Simulation preparation failed: {simulation_id}, error={str(e)}")
-            import traceback
-            logger.error(traceback.format_exc())
+            logger.exception(f"Simulation preparation failed: {simulation_id}, error={str(e)}")
             state.status = SimulationStatus.FAILED
-            state.error = str(e)
+            state.error = safe_error_message(e, "Simulation preparation failed")
             self._save_simulation_state(state)
             raise
     
     def get_simulation(self, simulation_id: str) -> Optional[SimulationState]:
         """Get simulation state"""
         return self._load_simulation_state(simulation_id)
+    
+    def exists(self, simulation_id: str) -> bool:
+        return os.path.isdir(self._get_simulation_dir(simulation_id))
+    
+    def is_busy(self, simulation_id: str) -> bool:
+        """Running, finishing or preparing: not safe to delete."""
+        from .simulation_runner import SimulationRunner, ACTIVE_RUNNER_STATUSES
+        from .zep_graph_memory_updater import ZepGraphMemoryManager
+        
+        run_state = SimulationRunner.reconcile_stale(simulation_id)
+        state = self._load_simulation_state(simulation_id)
+        return bool(
+            (run_state and run_state.runner_status in ACTIVE_RUNNER_STATUSES)
+            or ZepGraphMemoryManager.get_updater(simulation_id) is not None
+            or (state and state.status == SimulationStatus.PREPARING)
+        )
+    
+    def delete_simulation(self, simulation_id: str) -> None:
+        """Remove one idle simulation: its leftover process and its directory."""
+        from .simulation_runner import SimulationRunner
+        
+        sim_dir = self._get_simulation_dir(simulation_id)
+        SimulationRunner.retire_process(simulation_id)
+        with SimulationRunner._finalization_lock(simulation_id):
+            SimulationRunner._run_states.pop(simulation_id, None)
+            self._simulations.pop(simulation_id, None)
+            shutil.rmtree(sim_dir, ignore_errors=False)
+        logger.info(f"Deleted simulation: {simulation_id}")
     
     def list_simulations(self, project_id: Optional[str] = None) -> List[SimulationState]:
         """List all simulations"""
@@ -551,15 +593,15 @@ class SimulationManager:
             "scripts_dir": scripts_dir,
             "config_file": config_path,
             "commands": {
-                "twitter": f"python {scripts_dir}/run_twitter_simulation.py --config {config_path}",
-                "reddit": f"python {scripts_dir}/run_reddit_simulation.py --config {config_path}",
+                "twitter": f"python {scripts_dir}/run_parallel_simulation.py --config {config_path} --twitter-only",
+                "reddit": f"python {scripts_dir}/run_parallel_simulation.py --config {config_path} --reddit-only",
                 "parallel": f"python {scripts_dir}/run_parallel_simulation.py --config {config_path}",
             },
             "instructions": (
                 f"1. Activate the conda environment: conda activate SociMorrow\n"
                 f"2. Run the simulation (scripts are in {scripts_dir}):\n"
-                f"   - Twitter only: python {scripts_dir}/run_twitter_simulation.py --config {config_path}\n"
-                f"   - Reddit only: python {scripts_dir}/run_reddit_simulation.py --config {config_path}\n"
+                f"   - Twitter only: python {scripts_dir}/run_parallel_simulation.py --config {config_path} --twitter-only\n"
+                f"   - Reddit only: python {scripts_dir}/run_parallel_simulation.py --config {config_path} --reddit-only\n"
                 f"   - Both platforms in parallel: python {scripts_dir}/run_parallel_simulation.py --config {config_path}"
             )
         }

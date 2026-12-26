@@ -2,7 +2,8 @@
 Simulation IPC module
 Inter-process communication between the Flask backend and the simulation scripts
 
-A simple file-system-based command/response pattern:
+A simple file-system-based command/response pattern (the server side lives in
+scripts/run_parallel_simulation.py):
 1. Flask writes commands to the commands/ directory
 2. The simulation script polls the commands directory, executes commands, and writes responses to the responses/ directory
 3. Flask polls the responses directory for results
@@ -18,6 +19,8 @@ from datetime import datetime
 from enum import Enum
 
 from ..utils.logger import get_logger
+from ..utils.atomic_write import write_json_atomic
+from ..utils.process import pid_alive
 
 logger = get_logger('socimorrow.simulation_ipc')
 
@@ -109,10 +112,6 @@ class SimulationIPCClient:
         self.simulation_dir = simulation_dir
         self.commands_dir = os.path.join(simulation_dir, "ipc_commands")
         self.responses_dir = os.path.join(simulation_dir, "ipc_responses")
-        
-        # Ensure directories exist
-        os.makedirs(self.commands_dir, exist_ok=True)
-        os.makedirs(self.responses_dir, exist_ok=True)
     
     def send_command(
         self,
@@ -136,6 +135,10 @@ class SimulationIPCClient:
         Raises:
             TimeoutError: Timed out waiting for the response
         """
+        # Created here, not in __init__: status checks must not create directories
+        os.makedirs(self.commands_dir, exist_ok=True)
+        os.makedirs(self.responses_dir, exist_ok=True)
+
         command_id = str(uuid.uuid4())
         command = IPCCommand(
             command_id=command_id,
@@ -145,8 +148,7 @@ class SimulationIPCClient:
         
         # Write the command file
         command_file = os.path.join(self.commands_dir, f"{command_id}.json")
-        with open(command_file, 'w', encoding='utf-8') as f:
-            json.dump(command.to_dict(), f, ensure_ascii=False, indent=2)
+        write_json_atomic(command_file, command.to_dict())
         
         logger.info(f"Sending IPC command: {command_type.value}, command_id={command_id}")
         
@@ -178,11 +180,12 @@ class SimulationIPCClient:
         # Timed out
         logger.error(f"Timed out waiting for IPC response: command_id={command_id}")
         
-        # Clean up the command file
-        try:
-            os.remove(command_file)
-        except OSError:
-            pass
+        # Clean up the command file and a response that arrived just too late
+        for path in (command_file, response_file):
+            try:
+                os.remove(path)
+            except OSError:
+                pass
         
         raise TimeoutError(f"Timed out waiting for command response ({timeout}s)")
     
@@ -280,115 +283,9 @@ class SimulationIPCClient:
         try:
             with open(status_file, 'r', encoding='utf-8') as f:
                 status = json.load(f)
-            return status.get("status") == "alive"
-        except (json.JSONDecodeError, OSError):
+            if status.get("status") != "alive":
+                return False
+            pid = status.get("pid")  # absent in files written by older versions
+            return pid is None or pid_alive(pid)
+        except (ValueError, OSError, AttributeError):
             return False
-
-
-class SimulationIPCServer:
-    """
-    Simulation IPC server (used by the simulation script side)
-    
-    Polls the commands directory, executes commands, and returns responses
-    """
-    
-    def __init__(self, simulation_dir: str):
-        """
-        Initialize the IPC server
-        
-        Args:
-            simulation_dir: Simulation data directory
-        """
-        self.simulation_dir = simulation_dir
-        self.commands_dir = os.path.join(simulation_dir, "ipc_commands")
-        self.responses_dir = os.path.join(simulation_dir, "ipc_responses")
-        
-        # Ensure directories exist
-        os.makedirs(self.commands_dir, exist_ok=True)
-        os.makedirs(self.responses_dir, exist_ok=True)
-        
-        # Environment status
-        self._running = False
-    
-    def start(self):
-        """Mark the server as running"""
-        self._running = True
-        self._update_env_status("alive")
-    
-    def stop(self):
-        """Mark the server as stopped"""
-        self._running = False
-        self._update_env_status("stopped")
-    
-    def _update_env_status(self, status: str):
-        """Update the environment status file"""
-        status_file = os.path.join(self.simulation_dir, "env_status.json")
-        with open(status_file, 'w', encoding='utf-8') as f:
-            json.dump({
-                "status": status,
-                "timestamp": datetime.now().isoformat()
-            }, f, ensure_ascii=False, indent=2)
-    
-    def poll_commands(self) -> Optional[IPCCommand]:
-        """
-        Poll the commands directory and return the first pending command
-        
-        Returns:
-            IPCCommand or None
-        """
-        if not os.path.exists(self.commands_dir):
-            return None
-        
-        # Get command files sorted by time
-        command_files = []
-        for filename in os.listdir(self.commands_dir):
-            if filename.endswith('.json'):
-                filepath = os.path.join(self.commands_dir, filename)
-                command_files.append((filepath, os.path.getmtime(filepath)))
-        
-        command_files.sort(key=lambda x: x[1])
-        
-        for filepath, _ in command_files:
-            try:
-                with open(filepath, 'r', encoding='utf-8') as f:
-                    data = json.load(f)
-                return IPCCommand.from_dict(data)
-            except (json.JSONDecodeError, KeyError, OSError) as e:
-                logger.warning(f"Failed to read command file: {filepath}, {e}")
-                continue
-        
-        return None
-    
-    def send_response(self, response: IPCResponse):
-        """
-        Send a response
-        
-        Args:
-            response: IPC response
-        """
-        response_file = os.path.join(self.responses_dir, f"{response.command_id}.json")
-        with open(response_file, 'w', encoding='utf-8') as f:
-            json.dump(response.to_dict(), f, ensure_ascii=False, indent=2)
-        
-        # Delete the command file
-        command_file = os.path.join(self.commands_dir, f"{response.command_id}.json")
-        try:
-            os.remove(command_file)
-        except OSError:
-            pass
-    
-    def send_success(self, command_id: str, result: Dict[str, Any]):
-        """Send a success response"""
-        self.send_response(IPCResponse(
-            command_id=command_id,
-            status=CommandStatus.COMPLETED,
-            result=result
-        ))
-    
-    def send_error(self, command_id: str, error: str):
-        """Send an error response"""
-        self.send_response(IPCResponse(
-            command_id=command_id,
-            status=CommandStatus.FAILED,
-            error=error
-        ))

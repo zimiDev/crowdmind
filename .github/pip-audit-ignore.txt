@@ -1,0 +1,48 @@
+# Advisories that CI accepts because they cannot be fixed from this repository.
+# One ID per line; "#" starts a comment. Remove entries when upstream unpins.
+# Reviewed 2026-12-26.
+
+# pytest 8.2.0: hard runtime pin of camel-oasis 0.2.5 (fixed in 9.0.3).
+# Affects pytest's tmpdir handling; the server never runs pytest.
+GHSA-6w46-j5rx-g56g
+PYSEC-2026-1845
+
+# sentence-transformers 3.0.0: hard pin of camel-oasis 0.2.5 (fixed in 5.6.0).
+# Triggered by loading an untrusted local model; SociMorrow loads only the model used by OASIS.
+GHSA-jhr6-gm9c-rqjv
+PYSEC-2026-4164
+
+# transformers 4.57.x: fixes need 5.x, which sentence-transformers 3.0.0 does not allow.
+# Mostly untrusted model repositories, Trainer, save_pretrained and `transformers serve`;
+# SociMorrow does not let users choose models.
+GHSA-29pf-2h5f-8g72
+GHSA-69w3-r845-3855
+GHSA-fgcw-684q-jj6r
+GHSA-p9cj-vqc4-6qf6
+GHSA-x9r9-c232-4q39
+GHSA-xrqw-3rrv-vx5w
+PYSEC-2025-217
+PYSEC-2026-2288
+PYSEC-2026-2289
+PYSEC-2026-2290
+PYSEC-2026-3929
+PYSEC-2026-4174
+
+# unstructured 0.13.7: hard pin of camel-oasis 0.2.5 (fixes need 0.14.3 to 0.24.1).
+# XXE, URL-partitioning SSRF, MSG attachment traversal and HTML output XSS. SociMorrow
+# parses uploads with PyMuPDF and its own text reader, not with unstructured.
+GHSA-32r8-54hf-c9p3
+GHSA-4mvj-m6j5-pmf7
+GHSA-gm8q-m8mv-jj5m
+GHSA-v5mq-3xhg-98m9
+PYSEC-2026-1993
+PYSEC-2026-3930
+PYSEC-2026-558
+
+# soupsieve 2.10: only selected on Python < 3.11.5; newer interpreters get a fixed release.
+GHSA-6655-6qjp-jx7x
+GHSA-7g44-g9rc-x53w
+GHSA-mmhr-3c5m-f64f
+
+# pillow 13.0.0: no fixed release yet (ImageMath integer division crash; ImageMath unused).
+GHSA-rr9w-vmjp-9cg9

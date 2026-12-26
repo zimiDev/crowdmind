@@ -13,7 +13,7 @@ from app.services.simulation_manager import (
 from app.services.zep_entity_reader import FilteredEntities
 
 
-def _write_failed_state(root, simulation_id="sim_failed"):
+def _write_failed_state(root, simulation_id="sim_0000000000fa"):
     sim_dir = root / simulation_id
     sim_dir.mkdir(parents=True)
     (sim_dir / "state.json").write_text(

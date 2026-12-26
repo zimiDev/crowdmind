@@ -3,6 +3,8 @@ Task status management
 Tracks long-running tasks (such as graph building)
 """
 
+import json
+import os
 import uuid
 import threading
 from datetime import datetime
@@ -10,7 +12,13 @@ from enum import Enum
 from typing import Dict, Any, Optional
 from dataclasses import dataclass, field
 
+from ..config import Config
+from ..utils.atomic_write import write_json_atomic
+from ..utils.ids import is_valid_id
 from ..utils.locale import t
+from ..utils.logger import get_logger
+
+logger = get_logger('socimorrow.task')
 
 
 class TaskStatus(str, Enum):
@@ -61,6 +69,8 @@ class TaskManager:
     
     _instance = None
     _lock = threading.Lock()
+    # One JSON file per task, so a restart can report what became of it
+    TASKS_DIR = os.path.join(Config.UPLOAD_FOLDER, 'tasks')
     
     def __new__(cls):
         """Singleton"""
@@ -83,6 +93,7 @@ class TaskManager:
         Returns:
             Task ID
         """
+        self.cleanup_old_tasks()  # finished tasks expire after 24 hours
         task_id = str(uuid.uuid4())
         now = datetime.now()
         
@@ -97,13 +108,58 @@ class TaskManager:
         
         with self._task_lock:
             self._tasks[task_id] = task
+            self._persist(task)
         
         return task_id
     
     def get_task(self, task_id: str) -> Optional[Task]:
         """Get a task"""
         with self._task_lock:
-            return self._tasks.get(task_id)
+            task = self._tasks.get(task_id)
+            if task is None and is_valid_id("task", task_id):
+                task = self._load(os.path.join(self.TASKS_DIR, f"{task_id}.json"))
+                if task is not None:
+                    self._tasks[task_id] = task
+            return task
+    
+    def fail_interrupted_tasks(self) -> None:
+        """At startup: nothing left on disk as unfinished is still running."""
+        if not os.path.isdir(self.TASKS_DIR):
+            return
+        with self._task_lock:
+            for name in os.listdir(self.TASKS_DIR):
+                task_id, ext = os.path.splitext(name)
+                if ext == ".json" and task_id not in self._tasks and is_valid_id("task", task_id):
+                    self._load(os.path.join(self.TASKS_DIR, name))
+    
+    def _persist(self, task: Task) -> None:
+        try:
+            os.makedirs(self.TASKS_DIR, exist_ok=True)
+            write_json_atomic(
+                os.path.join(self.TASKS_DIR, f"{task.task_id}.json"), task.to_dict()
+            )
+        except (OSError, TypeError, ValueError):
+            logger.exception("Could not persist task %s", task.task_id)
+    
+    def _load(self, path: str) -> Optional[Task]:
+        """Read a task this process did not create; unfinished means lost."""
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            task = Task(**{
+                **data,
+                "status": TaskStatus(data["status"]),
+                "created_at": datetime.fromisoformat(data["created_at"]),
+                "updated_at": datetime.fromisoformat(data["updated_at"]),
+            })
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
+        if task.status in (TaskStatus.PENDING, TaskStatus.PROCESSING):
+            task.status = TaskStatus.FAILED
+            task.message = t('progress.taskFailed')
+            task.error = "Backend restarted while this task was running; start it again"
+            self._persist(task)
+        return task
     
     def update_task(
         self,
@@ -143,6 +199,7 @@ class TaskManager:
                     task.error = error
                 if progress_detail is not None:
                     task.progress_detail = progress_detail
+                self._persist(task)
     
     def complete_task(self, task_id: str, result: Dict):
         """Mark a task as completed"""
@@ -183,4 +240,15 @@ class TaskManager:
             ]
             for tid in old_ids:
                 del self._tasks[tid]
+            # Includes files of earlier processes that were never loaded
+            try:
+                for name in os.listdir(self.TASKS_DIR):
+                    path = os.path.join(self.TASKS_DIR, name)
+                    if (
+                        os.path.splitext(name)[0] not in self._tasks
+                        and os.path.getmtime(path) < cutoff.timestamp()
+                    ) or os.path.splitext(name)[0] in old_ids:
+                        os.remove(path)
+            except OSError:
+                pass
 

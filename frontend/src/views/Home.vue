@@ -9,7 +9,7 @@
       </div>
     </nav>
 
-    <div class="main-content">
+    <main class="main-content">
       <!-- Upper half: hero area -->
       <section class="hero-section">
         <div class="hero-left">
@@ -40,7 +40,7 @@
             <img src="../assets/logo/socimorrow-logo-dark.svg" alt="SociMorrow Logo" class="hero-logo" />
           </div>
           
-          <button class="scroll-down-btn" @click="scrollToBottom">
+          <button class="scroll-down-btn" :aria-label="$t('home.scrollDown')" @click="scrollToBottom">
             ↓
           </button>
         </div>
@@ -137,6 +137,11 @@
                 @dragleave.prevent="handleDragLeave"
                 @drop.prevent="handleDrop"
                 @click="triggerFileInput"
+                role="button"
+                tabindex="0"
+                :aria-label="$t('home.uploadLabel')"
+                @keydown.enter.self.prevent="triggerFileInput"
+                @keydown.space.self.prevent="triggerFileInput"
               >
                 <input
                   ref="fileInput"
@@ -158,10 +163,14 @@
                   <div v-for="(file, index) in files" :key="index" class="file-item">
                     <span class="file-icon">📄</span>
                     <span class="file-name">{{ file.name }}</span>
-                    <button @click.stop="removeFile(index)" class="remove-btn">×</button>
+                    <button @click.stop="removeFile(index)" class="remove-btn" :aria-label="$t('home.removeFile', { name: file.name })">×</button>
                   </div>
                 </div>
               </div>
+
+              <ul v-if="rejected.length" class="rejected-list" role="alert">
+                <li v-for="(item, index) in rejected" :key="index">{{ $t(item.reason, { name: item.name }) }}</li>
+              </ul>
 
               <p class="guide-text">{{ $t('home.uploadGuide') }}</p>
               <button type="button" class="example-btn" @click="loadExample" :disabled="loading">
@@ -184,6 +193,7 @@
                   ref="promptInput"
                   v-model="formData.simulationRequirement"
                   class="code-input"
+                  :aria-label="$t('home.simulationPrompt')"
                   :placeholder="$t('home.promptPlaceholder')"
                   rows="6"
                   :disabled="loading"
@@ -236,7 +246,7 @@
 
       <!-- History project database -->
       <HistoryDatabase />
-    </div>
+    </main>
   </div>
 </template>
 
@@ -246,6 +256,7 @@ import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import HistoryDatabase from '../components/HistoryDatabase.vue'
 import LanguageSwitcher from '../components/LanguageSwitcher.vue'
+import { setPendingUpload } from '../store/pendingUpload'
 
 const router = useRouter()
 const { t } = useI18n()
@@ -284,6 +295,8 @@ const formData = ref({
 
 // File list
 const files = ref([])
+const rejected = ref([])
+const MAX_FILE_BYTES = 20 * 1024 * 1024 // backend default (MAX_FILE_SIZE_MB)
 
 // State
 const loading = ref(false)
@@ -327,6 +340,8 @@ const triggerFileInput = () => {
 const handleFileSelect = (event) => {
   const selectedFiles = Array.from(event.target.files)
   addFiles(selectedFiles)
+  // Let the same file be picked again after it was removed
+  event.target.value = ''
 }
 
 // Handle drag and drop
@@ -350,16 +365,22 @@ const handleDrop = (e) => {
 
 // Add files
 const addFiles = (newFiles) => {
-  const validFiles = newFiles.filter(file => {
+  rejected.value = []
+  for (const file of newFiles) {
     const ext = file.name.split('.').pop().toLowerCase()
-    return ['pdf', 'md', 'txt'].includes(ext)
-  })
-  files.value.push(...validFiles)
+    let reason = null
+    if (!['pdf', 'md', 'txt'].includes(ext)) reason = 'home.rejectedType'
+    else if (file.size > MAX_FILE_BYTES) reason = 'home.rejectedSize'
+    else if (files.value.some(f => f.name === file.name && f.size === file.size && f.lastModified === file.lastModified)) reason = 'home.rejectedDuplicate'
+    if (reason) rejected.value.push({ name: file.name, reason })
+    else files.value.push(file)
+  }
 }
 
 // Remove a file
 const removeFile = (index) => {
   files.value.splice(index, 1)
+  rejected.value = []
 }
 
 // Fill in the sample document and its matching question
@@ -403,19 +424,25 @@ const launch = () => {
   if (!canSubmit.value || loading.value) return
   
   // Store the data pending upload
-  import('../store/pendingUpload.js').then(({ setPendingUpload }) => {
-    setPendingUpload(files.value, formData.value.simulationRequirement)
-    
-    // Navigate to the Process page immediately (a special marker indicates a new project)
-    router.push({
-      name: 'Process',
-      params: { projectId: 'new' }
-    })
+  setPendingUpload(files.value, formData.value.simulationRequirement)
+
+  // Navigate to the Process page immediately (a special marker indicates a new project)
+  router.push({
+    name: 'Process',
+    params: { projectId: 'new' }
   })
 }
 </script>
 
 <style scoped>
+.rejected-list {
+  list-style: none;
+  margin-top: 8px;
+  font-size: 0.8rem;
+  color: var(--error);
+  overflow-wrap: anywhere;
+}
+
 .sandbox-link { color: #73dec8; text-decoration: none; font-size: 13px; font-weight: 600; margin-right: 12px; }
 .sandbox-link:hover { text-decoration: underline; }
 
@@ -480,7 +507,8 @@ const launch = () => {
 }
 
 .orange-tag {
-  background: var(--accent);
+  /* Darker than --accent: white 12px text needs 4.5:1 contrast */
+  background: #C93600;
   color: var(--on-accent);
   padding: 4px 10px;
   font-weight: 700;

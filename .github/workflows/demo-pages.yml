@@ -1,6 +1,10 @@
 name: Publish interactive demo
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - frontend/public/demo/**
 permissions:
   contents: read
   pages: write
@@ -16,8 +20,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Test demo
+        run: node --test frontend/tests/demo.test.mjs
       - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v4
         with:
           path: frontend/public/demo
       - uses: actions/deploy-pages@v4

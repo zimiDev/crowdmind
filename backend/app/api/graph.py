@@ -5,8 +5,8 @@ Uses a project context mechanism with server-side persisted state
 
 import os
 import re
-import traceback
 import threading
+import weakref
 from contextlib import ExitStack, nullcontext
 from flask import request, jsonify
 from zep_cloud import NotFoundError
@@ -16,9 +16,10 @@ from ..config import Config
 from ..services.ontology_generator import OntologyGenerator
 from ..services.graph_builder import BatchSubmission, GraphBuilderService
 from ..services.text_processor import TextProcessor
-from ..utils.file_parser import FileParser
+from ..utils.file_parser import FileParser, UploadRejected, check_upload
 from ..utils.logger import get_logger
 from ..utils.locale import t, get_locale, set_locale
+from ..utils.errors import internal_error_response, mark_public_error, safe_error_message
 from ..utils.zep_lifecycle import get_graph_readers, graph_lifecycle_lock
 from ..models.task import TaskManager, TaskStatus
 from ..models.project import ProjectManager, ProjectStatus
@@ -26,10 +27,12 @@ from ..services.simulation_manager import SimulationManager
 from ..services.simulation_runner import SimulationRunner, RunnerStatus
 from ..services.zep_graph_memory_updater import ZepGraphMemoryManager
 from ..utils.llm_client import LLMResponseError
+from ..services.analytics.usage import track
 
 # Get the logger
 logger = get_logger('socimorrow.api')
-_build_locks: dict[str, threading.Lock] = {}
+# Weak values: a lock lives only while some request or build thread holds it.
+_build_locks: "weakref.WeakValueDictionary[str, threading.Lock]" = weakref.WeakValueDictionary()
 _build_locks_guard = threading.Lock()
 
 
@@ -61,7 +64,6 @@ def _active_graph_consumers(graph_id: str) -> list[str]:
     active_runner_statuses = {
         RunnerStatus.STARTING,
         RunnerStatus.RUNNING,
-        RunnerStatus.PAUSED,
         RunnerStatus.STOPPING,
     }
     for simulation in SimulationManager().list_simulations():
@@ -104,7 +106,10 @@ def _clear_project_graph_reference(project) -> None:
 
 def _project_build_lock(project_id: str) -> threading.Lock:
     with _build_locks_guard:
-        return _build_locks.setdefault(project_id, threading.Lock())
+        lock = _build_locks.get(project_id)
+        if lock is None:
+            lock = _build_locks[project_id] = threading.Lock()
+        return lock
 
 
 def _project_has_active_build(project) -> bool:
@@ -125,6 +130,14 @@ def allowed_file(filename: str) -> bool:
         return False
     ext = os.path.splitext(filename)[1].lower().lstrip('.')
     return ext in Config.ALLOWED_EXTENSIONS
+
+
+def _rejected_response(rejected: list[str]):
+    return jsonify({
+        "success": False,
+        "error": f"Rejected files: {'; '.join(rejected)}",
+        "rejected_files": rejected,
+    }), 400
 
 
 # ============== Project management endpoints ==============
@@ -185,6 +198,15 @@ def _delete_project_impl(project_id: str):
             "error": t('api.graphBuilding')
         }), 409
 
+    manager = SimulationManager()
+    simulations = manager.list_simulations(project_id=project_id)
+    busy = [s.simulation_id for s in simulations if manager.is_busy(s.simulation_id)]
+    if busy:
+        return jsonify({
+            "success": False,
+            "error": f"Stop these simulations before deleting the project: {', '.join(busy)}",
+        }), 409
+
     graph_id = project.graph_id
     graph_guard = (
         graph_lifecycle_lock(graph_id) if graph_id else nullcontext()
@@ -194,6 +216,8 @@ def _delete_project_impl(project_id: str):
             _delete_cloud_graph_if_present(graph_id)
         except GraphInUseError as error:
             return jsonify({"success": False, "error": str(error)}), 409
+        for simulation in simulations:
+            manager.delete_simulation(simulation.simulation_id)
         # The local reference remains protected until it is removed, so a new
         # simulation cannot claim the just-deleted graph in between.
         success = ProjectManager.delete_project(project_id)
@@ -316,6 +340,19 @@ def generate_ontology():
                 "error": t('api.requireFileUpload')
             }), 400
         
+        # Validate every file before creating anything
+        rejected = []
+        for file in uploaded_files:
+            if not file.filename:
+                continue
+            data = file.stream.read(Config.MAX_FILE_SIZE + 1)
+            file.stream.seek(0)
+            reason = check_upload(file.filename, data)
+            if reason:
+                rejected.append(f"{file.filename} ({reason})")
+        if rejected:
+            return _rejected_response(rejected)
+
         # Create the project
         project = ProjectManager.create_project(name=project_name)
         project.simulation_requirement = simulation_requirement
@@ -339,8 +376,16 @@ def generate_ontology():
                 })
                 
                 # Extract text
-                text = FileParser.extract_text(file_info["path"])
-                text = TextProcessor.preprocess_text(text)
+                try:
+                    text = FileParser.extract_text(file_info["path"])
+                    text = TextProcessor.preprocess_text(text)
+                    if len(all_text) + len(text) > Config.MAX_EXTRACTED_CHARS:
+                        raise UploadRejected(
+                            f"extracted text exceeds {Config.MAX_EXTRACTED_CHARS} characters"
+                        )
+                except UploadRejected as error:
+                    ProjectManager.delete_project(project.project_id)
+                    return _rejected_response([f"{file.filename} ({error})"])
                 document_texts.append(text)
                 all_text += f"\n\n=== {file_info['original_filename']} ===\n{text}"
         
@@ -359,11 +404,12 @@ def generate_ontology():
         # Generate the ontology
         logger.info("Calling the LLM to generate the ontology definition...")
         generator = OntologyGenerator()
-        ontology = generator.generate(
-            document_texts=document_texts,
-            simulation_requirement=simulation_requirement,
-            additional_context=additional_context if additional_context else None
-        )
+        with track("ontology", project_id=project.project_id):
+            ontology = generator.generate(
+                document_texts=document_texts,
+                simulation_requirement=simulation_requirement,
+                additional_context=additional_context if additional_context else None
+            )
         
         # Save the ontology to the project
         entity_count = len(ontology.get("entity_types", []))
@@ -440,6 +486,7 @@ def generate_ontology():
         }
         if response_data is not None:
             payload["data"] = response_data
+        mark_public_error()  # every branch above builds a safe message
         return jsonify(payload), response_status
 
 
@@ -488,13 +535,14 @@ def _build_graph_impl():
             errors.append(t('api.zepApiKeyMissing'))
         if errors:
             logger.error(f"Configuration errors: {errors}")
+            mark_public_error()
             return jsonify({
                 "success": False,
                 "error": t('api.configError', details="; ".join(errors))
             }), 500
         
         # Parse the request
-        data = request.get_json() or {}
+        data = request.get_json(silent=True) or {}
         project_id = data.get('project_id')
         logger.debug(f"Request parameters: project_id={project_id}")
         
@@ -800,23 +848,27 @@ def _build_graph_impl():
                 
             except Exception as e:
                 # Mark the project as failed
-                build_logger.error(f"[{task_id}] Graph build failed: {str(e)}")
-                build_logger.debug(traceback.format_exc())
+                build_logger.exception(f"[{task_id}] Graph build failed")
+                public_error = safe_error_message(e, "Graph build failed")
                 
                 with _project_build_lock(project_id):
                     project.status = ProjectStatus.FAILED
-                    project.error = str(e)
+                    project.error = public_error
                     ProjectManager.save_project(project)
 
                     task_manager.update_task(
                         task_id,
                         status=TaskStatus.FAILED,
-                        message=t('progress.buildFailed', error=str(e)),
-                        error=traceback.format_exc()
+                        message=t('progress.buildFailed', error=public_error),
+                        error=public_error
                     )
         
         # Start the background thread
-        thread = threading.Thread(target=build_task, daemon=True)
+        def tracked_build_task():
+            with track("graph_build", project_id=project_id):
+                build_task()
+
+        thread = threading.Thread(target=tracked_build_task, daemon=True)
         thread.start()
         
         return jsonify({
@@ -831,12 +883,8 @@ def _build_graph_impl():
         
     except GraphInUseError as e:
         return jsonify({"success": False, "error": str(e)}), 409
-    except Exception as e:
-        return jsonify({
-            "success": False,
-            "error": str(e),
-            "traceback": traceback.format_exc()
-        }), 500
+    except Exception:
+        return internal_error_response()
 
 
 # ============== Task query endpoints ==============
@@ -851,7 +899,8 @@ def get_task(task_id: str):
     if not task:
         return jsonify({
             "success": False,
-            "error": t('api.taskNotFound', id=task_id)
+            "error": t('api.taskNotFound', id=task_id),
+            "error_code": "task_lost",
         }), 404
     
     return jsonify({
@@ -883,6 +932,7 @@ def get_graph_data(graph_id: str):
     """
     try:
         if not Config.ZEP_API_KEY:
+            mark_public_error()
             return jsonify({
                 "success": False,
                 "error": t('api.zepApiKeyMissing')
@@ -896,12 +946,8 @@ def get_graph_data(graph_id: str):
             "data": graph_data
         })
         
-    except Exception as e:
-        return jsonify({
-            "success": False,
-            "error": str(e),
-            "traceback": traceback.format_exc()
-        }), 500
+    except Exception:
+        return internal_error_response()
 
 
 @graph_bp.route('/delete/<graph_id>', methods=['DELETE'])
@@ -911,6 +957,7 @@ def delete_graph(graph_id: str):
     """
     try:
         if not Config.ZEP_API_KEY:
+            mark_public_error()
             return jsonify({
                 "success": False,
                 "error": t('api.zepApiKeyMissing')
@@ -955,9 +1002,5 @@ def delete_graph(graph_id: str):
         
     except GraphInUseError as e:
         return jsonify({"success": False, "error": str(e)}), 409
-    except Exception as e:
-        return jsonify({
-            "success": False,
-            "error": str(e),
-            "traceback": traceback.format_exc()
-        }), 500
+    except Exception:
+        return internal_error_response()

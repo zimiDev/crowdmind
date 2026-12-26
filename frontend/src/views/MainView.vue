@@ -3,7 +3,8 @@
     <!-- Header -->
     <header class="app-header">
       <div class="header-left">
-        <div class="brand" @click="router.push('/')"><img src="../assets/logo/socimorrow-logo-dark.svg" alt="SociMorrow" class="brand-logo" /></div>
+        <h1 class="sr-only">{{ $tm('main.stepNames')[currentStep - 1] }}</h1>
+        <router-link to="/" class="brand" :aria-label="$t('main.brandHome')"><img src="../assets/logo/socimorrow-logo-dark.svg" alt="SociMorrow" class="brand-logo" /></router-link>
       </div>
       
       <div class="header-center">
@@ -34,6 +35,14 @@
         </span>
       </div>
     </header>
+
+    <ErrorBanner
+      v-if="error"
+      :message="noPendingFiles ? error : $t('main.loadFailed', { error })"
+      :retry="!noPendingFiles"
+      home
+      @retry="retryLoad"
+    />
 
     <!-- Main Content Area -->
     <main class="content-area">
@@ -84,8 +93,10 @@ import GraphPanel from '../components/GraphPanel.vue'
 import Step1GraphBuild from '../components/Step1GraphBuild.vue'
 import Step2EnvSetup from '../components/Step2EnvSetup.vue'
 import { generateOntology, getProject, buildGraph, getTaskStatus, getGraphData } from '../api/graph'
+import { createPollGuard, createPoller } from '../utils/pollGuard'
 import { getPendingUpload, clearPendingUpload } from '../store/pendingUpload'
 import LanguageSwitcher from '../components/LanguageSwitcher.vue'
+import ErrorBanner from '../components/ErrorBanner.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -103,6 +114,7 @@ const currentProjectId = ref(route.params.projectId)
 const loading = ref(false)
 const graphLoading = ref(false)
 const error = ref('')
+const noPendingFiles = ref(false)
 const projectData = ref(null)
 const graphData = ref(null)
 const currentPhase = ref(-1) // -1: Upload, 0: Ontology, 1: Build, 2: Complete
@@ -135,11 +147,11 @@ const statusClass = computed(() => {
 })
 
 const statusText = computed(() => {
-  if (error.value) return 'Error'
-  if (currentPhase.value >= 2) return 'Ready'
-  if (currentPhase.value === 1) return 'Building Graph'
-  if (currentPhase.value === 0) return 'Generating Ontology'
-  return 'Initializing'
+  if (error.value) return t('common.error')
+  if (currentPhase.value >= 2) return t('common.ready')
+  if (currentPhase.value === 1) return t('main.statusBuildingGraph')
+  if (currentPhase.value === 0) return t('main.statusGeneratingOntology')
+  return t('main.statusInitializing')
 })
 
 // --- Helpers ---
@@ -194,7 +206,8 @@ const initProject = async () => {
 const handleNewProject = async () => {
   const pending = getPendingUpload()
   if (!pending.isPending || pending.files.length === 0) {
-    error.value = 'No pending files found.'
+    noPendingFiles.value = true
+    error.value = t('main.noPendingFiles')
     addLog('Error: No pending files found for new project.')
     return
   }
@@ -229,6 +242,13 @@ const handleNewProject = async () => {
   } finally {
     loading.value = false
   }
+}
+
+const retryLoad = () => {
+  stopPolling()
+  stopGraphPolling()
+  error.value = ''
+  initProject()
 }
 
 const loadProject = async () => {
@@ -268,7 +288,7 @@ const updatePhaseByStatus = (status) => {
     case 'ontology_generated': currentPhase.value = 0; break;
     case 'graph_building': currentPhase.value = 1; break;
     case 'graph_completed': currentPhase.value = 2; break;
-    case 'failed': error.value = 'Project failed'; break;
+    case 'failed': error.value = t('main.projectFailed'); break;
   }
 }
 
@@ -306,7 +326,7 @@ const startBuildGraph = async () => {
 const startGraphPolling = () => {
   addLog('Started polling for graph data...')
   fetchGraphData()
-  graphPollTimer = setInterval(fetchGraphData, 10000)
+  graphPollTimer = createPoller(fetchGraphData, 10000)
 }
 
 const fetchGraphData = async () => {
@@ -324,17 +344,21 @@ const fetchGraphData = async () => {
     }
   } catch (err) {
     console.warn('Graph fetch error:', err)
+    return false
   }
 }
 
+let taskGuard = createPollGuard()
+
 const startPollingTask = (taskId) => {
-  pollTaskStatus(taskId)
-  pollTimer = setInterval(() => pollTaskStatus(taskId), 2000)
+  taskGuard = createPollGuard()
+  pollTimer = createPoller(() => pollTaskStatus(taskId), 2000, { immediate: true })
 }
 
 const pollTaskStatus = async (taskId) => {
   try {
     const res = await getTaskStatus(taskId)
+    taskGuard.ok()
     if (res.success) {
       const task = res.data
       
@@ -365,6 +389,13 @@ const pollTaskStatus = async (taskId) => {
     }
   } catch (e) {
     console.error(e)
+    if (taskGuard.failed(e)) {
+      stopPolling()
+      stopGraphPolling()
+      error.value = e.message
+      addLog(`Stopped tracking the graph build task: ${e.message}`)
+    }
+    return false
   }
 }
 
@@ -395,14 +426,14 @@ const refreshGraph = () => {
 
 const stopPolling = () => {
   if (pollTimer) {
-    clearInterval(pollTimer)
+    pollTimer.stop()
     pollTimer = null
   }
 }
 
 const stopGraphPolling = () => {
   if (graphPollTimer) {
-    clearInterval(graphPollTimer)
+    graphPollTimer.stop()
     graphPollTimer = null
     addLog('Graph polling stopped.')
   }

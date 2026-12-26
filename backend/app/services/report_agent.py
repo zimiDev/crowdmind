@@ -9,9 +9,10 @@ Features:
 4. Chat with the user, calling retrieval tools autonomously during the conversation
 """
 
+import logging
 import os
-from ..utils.ids import safe_id_path
 import json
+import uuid
 import time
 import re
 from typing import Dict, Any, List, Optional, Callable
@@ -22,6 +23,11 @@ from enum import Enum
 from ..config import Config
 from ..utils.llm_client import LLMClient
 from ..utils.logger import get_logger
+from ..utils.ids import InvalidIdError, safe_id_path
+from ..utils.atomic_write import write_json_atomic, write_text_atomic
+from .analytics.report import limitations_markdown
+from .analytics.usage import track
+from ..utils.errors import safe_error_message, sanitize_text
 from ..utils.locale import get_language_instruction, t
 from .zep_tools import (
     ZepToolsService, 
@@ -50,8 +56,8 @@ class ReportLogger:
             report_id: Report ID, used to determine the log file path
         """
         self.report_id = report_id
-        self.log_file_path = os.path.join(
-            Config.UPLOAD_FOLDER, 'reports', report_id, 'agent_log.jsonl'
+        self.log_file_path = safe_id_path(
+            os.path.join(Config.UPLOAD_FOLDER, 'reports'), report_id, 'agent_log.jsonl'
         )
         self.start_time = datetime.now()
         self._ensure_log_file()
@@ -305,6 +311,16 @@ class ReportLogger:
         )
 
 
+class _ClientSafeFormatter(logging.Formatter):
+    """Formatter for the browser-visible console log."""
+
+    def format(self, record):
+        message = record.getMessage()
+        if record.levelno >= logging.WARNING:
+            message = sanitize_text(message)
+        return f"[{self.formatTime(record, self.datefmt)}] {record.levelname}: {message}"
+
+
 class ReportConsoleLogger:
     """
     Console logger for the Report Agent
@@ -321,8 +337,8 @@ class ReportConsoleLogger:
             report_id: Report ID, used to determine the log file path
         """
         self.report_id = report_id
-        self.log_file_path = os.path.join(
-            Config.UPLOAD_FOLDER, 'reports', report_id, 'console_log.txt'
+        self.log_file_path = safe_id_path(
+            os.path.join(Config.UPLOAD_FOLDER, 'reports'), report_id, 'console_log.txt'
         )
         self._ensure_log_file()
         self._file_handler = None
@@ -345,8 +361,9 @@ class ReportConsoleLogger:
         )
         self._file_handler.setLevel(logging.INFO)
         
-        # Use the same concise format as the console
-        formatter = logging.Formatter(
+        # Use the same concise format as the console. The file is served to the
+        # browser, so tracebacks and file paths are stripped.
+        formatter = _ClientSafeFormatter(
             '[%(asctime)s] %(levelname)s: %(message)s',
             datefmt='%H:%M:%S'
         )
@@ -551,19 +568,19 @@ Workflow:
 # ── Outline planning prompt ──
 
 PLAN_SYSTEM_PROMPT = """\
-You are an expert writer of "future prediction reports" with a "God's-eye view" of the simulated world: you can observe the behavior, statements, and interactions of every agent in the simulation.
+You are an expert writer of "simulation reports" (scenario analysis) with a "God's-eye view" of the simulated world: you can observe the behavior, statements, and interactions of every agent in the simulation.
 
 [Core idea]
-We have built a simulated world and injected a specific "simulation requirement" into it as a variable. How the simulated world evolves is a prediction of what may happen in the future. What you are observing is not "experimental data" but a "rehearsal of the future".
+We have built a simulated world and injected a specific "simulation requirement" into it as a variable. How the simulated world evolves shows one possible way events could unfold. It is a synthetic scenario run, not a validated forecast.
 
 [Your task]
-Write a "future prediction report" that answers:
+Write a "simulation report" that answers:
 1. Under the conditions we set, what happened in the future?
 2. How did the various agents (population groups) react and act?
 3. What noteworthy future trends and risks does this simulation reveal?
 
 [Report positioning]
-- ✅ This is a simulation-based future prediction report that reveals "if this happens, what will the future look like"
+- ✅ This is a simulation report analysing the scenario "if this happens, how might it unfold"; never call it a prediction or forecast in titles
 - ✅ Focus on predicted outcomes: course of events, group reactions, emergent phenomena, potential risks
 - ✅ The words and actions of agents in the simulated world are predictions of future human behavior
 - ❌ It is not an analysis of the current state of the real world
@@ -614,7 +631,7 @@ Based on the prediction results, design the most suitable report section structu
 # ── Section generation prompt ──
 
 SECTION_SYSTEM_PROMPT_TEMPLATE = """\
-You are an expert writer of "future prediction reports", writing one section of a report.
+You are an expert writer of "simulation reports" (scenario analysis), writing one section of a report.
 
 Report title: {report_title}
 Report summary: {report_summary}
@@ -834,7 +851,7 @@ REACT_FORCE_FINAL_MSG = "The tool call limit has been reached. Output Final Answ
 # ── Chat prompt ──
 
 CHAT_SYSTEM_PROMPT_TEMPLATE = """\
-You are a concise and efficient simulation prediction assistant.
+You are a concise and efficient simulation analysis assistant.
 
 [Background]
 Prediction conditions: {simulation_requirement}
@@ -1066,7 +1083,7 @@ class ReportAgent:
                 
         except Exception as e:
             logger.error(t('report.toolExecFailed', toolName=tool_name, error=str(e)))
-            return f"Tool execution failed: {str(e)}"
+            return safe_error_message(e, "Tool execution failed")
     
     # Set of valid tool names, used to validate bare-JSON fallback parsing
     VALID_TOOL_NAMES = {"insight_forge", "panorama_search", "quick_search", "interview_agents"}
@@ -1274,12 +1291,12 @@ class ReportAgent:
             logger.error(t('report.outlinePlanFailed', error=str(e)))
             # Return the default outline (3 sections, as a fallback)
             return ReportOutline(
-                title="Future Prediction Report",
-                summary="Analysis of future trends and risks based on simulation predictions",
+                title="Simulation Report",
+                summary="Scenario analysis of the reactions observed in a synthetic simulation",
                 sections=[
-                    ReportSection(title="Prediction Scenario and Core Findings"),
-                    ReportSection(title="Predicted Group Behavior Analysis"),
-                    ReportSection(title="Trend Outlook and Risk Alerts")
+                    ReportSection(title="Scenario and Core Findings"),
+                    ReportSection(title="Simulated Group Behavior Analysis"),
+                    ReportSection(title="Observed Trends and Risk Signals")
                 ]
             )
     
@@ -1604,6 +1621,18 @@ class ReportAgent:
         progress_callback: Optional[Callable[[str, int, str], None]] = None,
         report_id: Optional[str] = None
     ) -> Report:
+        """Generate the report, recording its LLM and Zep usage."""
+
+        report_id = report_id or f"report_{uuid.uuid4().hex[:12]}"
+        ReportManager._ensure_report_folder(report_id)
+        with track("report", report_id=report_id):
+            return self._generate_report(progress_callback, report_id)
+
+    def _generate_report(
+        self, 
+        progress_callback: Optional[Callable[[str, int, str], None]],
+        report_id: str,
+    ) -> Report:
         """
         Generate the complete report (output section by section in real time)
         
@@ -1625,11 +1654,6 @@ class ReportAgent:
         Returns:
             Report: The complete report
         """
-        import uuid
-        
-        # Generate a report_id automatically if none was passed in
-        if not report_id:
-            report_id = f"report_{uuid.uuid4().hex[:12]}"
         start_time = datetime.now()
         
         report = Report(
@@ -1775,6 +1799,12 @@ class ReportAgent:
             
             # Use ReportManager to assemble the complete report
             report.markdown_content = ReportManager.assemble_full_report(report_id, outline)
+            # Deterministic, appended after the model's text and its post-processing
+            report.markdown_content = (
+                report.markdown_content.rstrip()
+                + "\n\n---\n\n"
+                + limitations_markdown(self.simulation_id)
+            )
             report.status = ReportStatus.COMPLETED
             report.completed_at = datetime.now().isoformat()
             
@@ -1810,17 +1840,18 @@ class ReportAgent:
         except Exception as e:
             logger.error(t('report.reportGenFailed', error=str(e)))
             report.status = ReportStatus.FAILED
-            report.error = str(e)
+            public_error = safe_error_message(e, "Report generation failed")
+            report.error = public_error
             
             # Log the error
             if self.report_logger:
-                self.report_logger.log_error(str(e), "failed")
+                self.report_logger.log_error(public_error, "failed")
             
             # Save the failed state
             try:
                 ReportManager.save_report(report)
                 ReportManager.update_progress(
-                    report_id, "failed", -1, t('progress.reportFailed', error=str(e)),
+                    report_id, "failed", -1, t('progress.reportFailed', error=public_error),
                     completed_sections=completed_section_titles
                 )
             except Exception:
@@ -1833,7 +1864,31 @@ class ReportAgent:
             
             return report
     
+    @staticmethod
+    def _clean_chat_history(chat_history) -> List[Dict[str, str]]:
+        """Keep the last 10 user/assistant turns with bounded string content."""
+        if not isinstance(chat_history, list):
+            return []
+        clean = [
+            {"role": h["role"], "content": h["content"][:4000]}
+            for h in chat_history
+            if isinstance(h, dict)
+            and h.get("role") in ("user", "assistant")
+            and isinstance(h.get("content"), str)
+        ]
+        return clean[-10:]
+
     def chat(
+        self, 
+        message: str,
+        chat_history: List[Dict[str, str]] = None
+    ) -> Dict[str, Any]:
+        """Answer a chat message, recording its LLM and Zep usage."""
+
+        with track("chat", simulation_id=self.simulation_id):
+            return self._chat(message, chat_history)
+
+    def _chat(
         self, 
         message: str,
         chat_history: List[Dict[str, str]] = None
@@ -1880,9 +1935,8 @@ class ReportAgent:
         # Build messages
         messages = [{"role": "system", "content": system_prompt}]
         
-        # Add conversation history
-        for h in chat_history[-10:]:  # Limit history length
-            messages.append(h)
+        # Add conversation history: never let a caller inject system/tool turns
+        messages.extend(self._clean_chat_history(chat_history))
         
         # Add the user message
         messages.append({
@@ -2159,8 +2213,7 @@ class ReportManager:
         """
         cls._ensure_report_folder(report_id)
         
-        with open(cls._get_outline_path(report_id), 'w', encoding='utf-8') as f:
-            json.dump(outline.to_dict(), f, ensure_ascii=False, indent=2)
+        write_json_atomic(cls._get_outline_path(report_id), outline.to_dict())
         
         logger.info(t('report.outlineSaved', reportId=report_id))
     
@@ -2195,8 +2248,7 @@ class ReportManager:
         # Save the file
         file_suffix = f"section_{section_index:02d}.md"
         file_path = os.path.join(cls._get_report_folder(report_id), file_suffix)
-        with open(file_path, 'w', encoding='utf-8') as f:
-            f.write(md_content)
+        write_text_atomic(file_path, md_content)
 
         logger.info(t('report.sectionFileSaved', reportId=report_id, fileSuffix=file_suffix))
         return file_path
@@ -2295,8 +2347,7 @@ class ReportManager:
             "updated_at": datetime.now().isoformat()
         }
         
-        with open(cls._get_progress_path(report_id), 'w', encoding='utf-8') as f:
-            json.dump(progress_data, f, ensure_ascii=False, indent=2)
+        write_json_atomic(cls._get_progress_path(report_id), progress_data)
     
     @classmethod
     def get_progress(cls, report_id: str) -> Optional[Dict[str, Any]]:
@@ -2364,8 +2415,7 @@ class ReportManager:
         
         # Save the complete report
         full_path = cls._get_report_markdown_path(report_id)
-        with open(full_path, 'w', encoding='utf-8') as f:
-            f.write(md_content)
+        write_text_atomic(full_path, md_content)
         
         logger.info(t('report.fullReportAssembled', reportId=report_id))
         return md_content
@@ -2502,8 +2552,7 @@ class ReportManager:
         cls._ensure_report_folder(report.report_id)
         
         # Save the metadata JSON
-        with open(cls._get_report_path(report.report_id), 'w', encoding='utf-8') as f:
-            json.dump(report.to_dict(), f, ensure_ascii=False, indent=2)
+        write_json_atomic(cls._get_report_path(report.report_id), report.to_dict())
         
         # Save the outline
         if report.outline:
@@ -2511,15 +2560,26 @@ class ReportManager:
         
         # Save the complete Markdown report
         if report.markdown_content:
-            with open(cls._get_report_markdown_path(report.report_id), 'w', encoding='utf-8') as f:
-                f.write(report.markdown_content)
+            write_text_atomic(cls._get_report_markdown_path(report.report_id), report.markdown_content)
         
         logger.info(t('report.reportSaved', reportId=report.report_id))
     
     @classmethod
     def get_report(cls, report_id: str) -> Optional[Report]:
+        """Get a report; unreadable files count as missing"""
+        try:
+            return cls._read_report(report_id)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            logger.error("Unreadable report: %s", report_id)
+            return None
+    
+    @classmethod
+    def _read_report(cls, report_id: str) -> Optional[Report]:
         """Get a report"""
-        path = cls._get_report_path(report_id)
+        try:
+            path = cls._get_report_path(report_id)
+        except InvalidIdError:
+            return None
         
         if not os.path.exists(path):
             # Backward compatibility: check for files stored directly in the reports directory
@@ -2571,24 +2631,9 @@ class ReportManager:
     
     @classmethod
     def get_report_by_simulation(cls, simulation_id: str) -> Optional[Report]:
-        """Get a report by simulation ID"""
-        cls._ensure_reports_dir()
-        
-        for item in os.listdir(cls.REPORTS_DIR):
-            item_path = os.path.join(cls.REPORTS_DIR, item)
-            # New format: folder
-            if os.path.isdir(item_path):
-                report = cls.get_report(item)
-                if report and report.simulation_id == simulation_id:
-                    return report
-            # Legacy format: JSON file
-            elif item.endswith('.json'):
-                report_id = item[:-5]
-                report = cls.get_report(report_id)
-                if report and report.simulation_id == simulation_id:
-                    return report
-        
-        return None
+        """Get the latest report (by created_at) of a simulation"""
+        reports = cls.list_reports(simulation_id=simulation_id, limit=1)
+        return reports[0] if reports else None
     
     @classmethod
     def list_reports(cls, simulation_id: Optional[str] = None, limit: int = 50) -> List[Report]:
@@ -2622,7 +2667,10 @@ class ReportManager:
         """Delete a report (the whole folder)"""
         import shutil
         
-        folder_path = cls._get_report_folder(report_id)
+        try:
+            folder_path = cls._get_report_folder(report_id)
+        except InvalidIdError:
+            return False
         
         # New format: delete the whole folder
         if os.path.exists(folder_path) and os.path.isdir(folder_path):

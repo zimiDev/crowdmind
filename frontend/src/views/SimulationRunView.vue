@@ -3,7 +3,8 @@
     <!-- Header -->
     <header class="app-header">
       <div class="header-left">
-        <div class="brand" @click="router.push('/')"><img src="../assets/logo/socimorrow-logo-dark.svg" alt="SociMorrow" class="brand-logo" /></div>
+        <h1 class="sr-only">{{ $tm('main.stepNames')[2] }}</h1>
+        <router-link to="/" class="brand" :aria-label="$t('main.brandHome')"><img src="../assets/logo/socimorrow-logo-dark.svg" alt="SociMorrow" class="brand-logo" /></router-link>
       </div>
       
       <div class="header-center">
@@ -75,6 +76,7 @@ import GraphPanel from '../components/GraphPanel.vue'
 import Step3Simulation from '../components/Step3Simulation.vue'
 import { getProject, getGraphData } from '../api/graph'
 import { getSimulation, getSimulationConfig, stopSimulation, closeSimulationEnv, getEnvStatus } from '../api/simulation'
+import { createPoller } from '../utils/pollGuard'
 import LanguageSwitcher from '../components/LanguageSwitcher.vue'
 import { useI18n } from 'vue-i18n'
 
@@ -120,9 +122,9 @@ const statusClass = computed(() => {
 })
 
 const statusText = computed(() => {
-  if (currentStatus.value === 'error') return 'Error'
-  if (currentStatus.value === 'completed') return 'Completed'
-  return 'Running'
+  if (currentStatus.value === 'error') return t('common.error')
+  if (currentStatus.value === 'completed') return t('common.completed')
+  return t('common.running')
 })
 
 const isSimulating = computed(() => currentStatus.value === 'processing')
@@ -262,6 +264,7 @@ const loadGraph = async (graphId) => {
     }
   } catch (err) {
     addLog(t('log.graphLoadFailed', { error: err.message }))
+    return false
   } finally {
     graphLoading.value = false
   }
@@ -269,7 +272,7 @@ const loadGraph = async (graphId) => {
 
 const refreshGraph = () => {
   if (projectData.value?.graph_id) {
-    loadGraph(projectData.value.graph_id)
+    return loadGraph(projectData.value.graph_id)
   }
 }
 
@@ -280,12 +283,12 @@ const startGraphRefresh = () => {
   if (graphRefreshTimer) return
   addLog(t('log.graphRealtimeRefreshStart'))
   // Refresh once immediately, then every 30 seconds
-  graphRefreshTimer = setInterval(refreshGraph, 30000)
+  graphRefreshTimer = createPoller(refreshGraph, 30000, { maxInterval: 120000 })
 }
 
 const stopGraphRefresh = () => {
   if (graphRefreshTimer) {
-    clearInterval(graphRefreshTimer)
+    graphRefreshTimer.stop()
     graphRefreshTimer = null
     addLog(t('log.graphRealtimeRefreshStop'))
   }

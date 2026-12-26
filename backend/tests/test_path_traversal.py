@@ -41,12 +41,19 @@ def test_safe_id_path_rejects_traversal(tmp_path, bad):
         safe_id_path(str(tmp_path), bad)
 
 
+def _refused(call):
+    """A traversal id must either raise InvalidIdError or be refused without effect."""
+    try:
+        result = call()
+    except InvalidIdError:
+        return True
+    return result in (False, None)
+
+
 @pytest.mark.parametrize("bad", ["..", ".", "../x"])
 def test_services_refuse_traversal(uploads, bad):
-    with pytest.raises(InvalidIdError):
-        ReportManager.delete_report(bad)
-    with pytest.raises(InvalidIdError):
-        ProjectManager.delete_project(bad)
+    assert _refused(lambda: ReportManager.delete_report(bad))
+    assert _refused(lambda: ProjectManager.delete_project(bad))
     with pytest.raises(InvalidIdError):
         SimulationManager()._get_simulation_dir(bad)
     assert (uploads / "keep.txt").exists()

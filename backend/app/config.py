@@ -4,6 +4,8 @@ import os
 import secrets
 from dotenv import load_dotenv
 
+from .runtime import env_flag
+
 # Load the .env file from the project root
 # Path: SociMorrow/.env (relative to backend/app/config.py)
 project_root_env = os.path.join(os.path.dirname(__file__), '../../.env')
@@ -20,7 +22,7 @@ class Config:
     
     # Flask settings
     SECRET_KEY = os.environ.get('SECRET_KEY', secrets.token_hex(32))
-    DEBUG = os.environ.get('FLASK_DEBUG', 'False').lower() == 'true'
+    DEBUG = env_flag('FLASK_DEBUG')
     
     # Optional single-operator HTTP Basic authentication. Never expose an unauthenticated instance.
     ACCESS_USERNAME = os.environ.get('SOCIMORROW_USERNAME', '')
@@ -39,6 +41,24 @@ class Config:
     LLM_BASE_URL = os.environ.get('LLM_BASE_URL', 'https://api.openai.com/v1')
     LLM_MODEL_NAME = os.environ.get('LLM_MODEL_NAME', 'gpt-4o-mini')
     
+    LLM_TIMEOUT_SECONDS = float(os.environ.get('LLM_TIMEOUT_SECONDS', '120'))
+    LLM_MAX_RETRIES = int(os.environ.get('LLM_MAX_RETRIES', '2'))
+    # Output cap for persona and simulation-config generation calls
+    LLM_MAX_OUTPUT_TOKENS = int(os.environ.get('LLM_MAX_OUTPUT_TOKENS', '8192'))
+
+    # Extra Host header values to accept (comma-separated). localhost, 127.0.0.1,
+    # [::1] and the hosts of SOCIMORROW_ALLOWED_ORIGINS are always accepted.
+    # Not named TRUSTED_HOSTS: Flask would enforce that key on /health too.
+    ALLOWED_HOSTS = tuple(
+        x.strip() for x in os.environ.get('TRUSTED_HOSTS', '').split(',') if x.strip()
+    )
+
+    # Request bounds
+    MAX_ROUNDS_LIMIT = int(os.environ.get('MAX_ROUNDS_LIMIT', '1000'))
+    MAX_FILE_SIZE = int(os.environ.get('MAX_FILE_SIZE_MB', '20')) * 1024 * 1024
+    MAX_PDF_PAGES = int(os.environ.get('MAX_PDF_PAGES', '300'))
+    MAX_EXTRACTED_CHARS = int(os.environ.get('MAX_EXTRACTED_CHARS', '2000000'))
+
     # Zep settings
     ZEP_API_KEY = os.environ.get('ZEP_API_KEY')
     

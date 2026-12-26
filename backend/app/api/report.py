@@ -3,8 +3,8 @@ Report API routes
 Endpoints for simulation report generation, retrieval, chat, and more
 """
 
+import io
 import os
-import traceback
 import threading
 from flask import request, jsonify, send_file
 
@@ -18,6 +18,7 @@ from ..models.project import ProjectManager, ProjectStatus
 from ..models.task import TaskManager, TaskStatus
 from ..utils.logger import get_logger
 from ..utils.locale import t, get_locale, set_locale
+from ..utils.errors import internal_error_response, safe_error_message
 from ..utils.zep_lifecycle import (
     graph_lifecycle_lock,
     register_graph_reader,
@@ -25,6 +26,19 @@ from ..utils.zep_lifecycle import (
 )
 
 logger = get_logger('socimorrow.api.report')
+
+
+# simulation_id -> task id of its latest report generation in this process
+_report_tasks: dict = {}
+
+
+def _running_report_task(simulation_id: str):
+    """The unfinished report task of this simulation, if any."""
+    task_id = _report_tasks.get(simulation_id)
+    task = TaskManager().get_task(task_id) if task_id else None
+    if task and task.status in (TaskStatus.PENDING, TaskStatus.PROCESSING):
+        return task
+    return None
 
 
 # ============== Report generation endpoints ==============
@@ -55,7 +69,7 @@ def generate_report():
         }
     """
     try:
-        data = request.get_json() or {}
+        data = request.get_json(silent=True) or {}
         
         simulation_id = data.get('simulation_id')
         if not simulation_id:
@@ -81,12 +95,12 @@ def generate_report():
                 "error": t('api.simulationNotFound', id=simulation_id)
             }), 404
 
-        run_state = SimulationRunner.get_run_state(simulation_id)
+        # A dead process must not keep reports blocked forever
+        run_state = SimulationRunner.reconcile_stale(simulation_id)
         updater = ZepGraphMemoryManager.get_updater(simulation_id)
         active_statuses = {
             RunnerStatus.STARTING,
             RunnerStatus.RUNNING,
-            RunnerStatus.PAUSED,
             RunnerStatus.STOPPING,
         }
         if updater is not None or (
@@ -208,6 +222,15 @@ def generate_report():
                     ),
                 }), 409
 
+            running = _running_report_task(simulation_id)
+            if running is not None:
+                return jsonify({
+                    "success": False,
+                    "error": "A report is already being generated for this simulation",
+                    "task_id": running.task_id,
+                    "report_id": running.metadata.get("report_id"),
+                }), 409
+
             # Cached-report reuse is now part of the same atomic barrier, so a
             # concurrent rerun cannot make the returned report stale between
             # the status check and response.
@@ -218,6 +241,9 @@ def generate_report():
                 if (
                     existing_report
                     and existing_report.status == ReportStatus.COMPLETED
+                    # A report written before the latest run is stale
+                    and (existing_report.created_at or "")
+                    >= (getattr(refreshed_run_state, "started_at", None) or "")
                 ):
                     return jsonify({
                         "success": True,
@@ -239,6 +265,7 @@ def generate_report():
                     "report_id": report_id
                 }
             )
+            _report_tasks[simulation_id] = task_id
             current_locale = get_locale()
             register_graph_reader(graph_id, report_id)
 
@@ -286,8 +313,10 @@ def generate_report():
                             report.error or t('api.reportGenerateFailed')
                         )
                 except Exception as e:
-                    logger.error(f"Report generation failed: {str(e)}")
-                    task_manager.fail_task(task_id, str(e))
+                    logger.exception("Report generation failed")
+                    task_manager.fail_task(
+                        task_id, safe_error_message(e, "Report generation failed")
+                    )
                 finally:
                     unregister_graph_reader(graph_id, report_id)
 
@@ -312,11 +341,7 @@ def generate_report():
         
     except Exception as e:
         logger.error(f"Failed to start report generation task: {str(e)}")
-        return jsonify({
-            "success": False,
-            "error": str(e),
-            "traceback": traceback.format_exc()
-        }), 500
+        return internal_error_response()
 
 
 @report_bp.route('/generate/status', methods=['POST'])
@@ -342,13 +367,14 @@ def get_generate_status():
         }
     """
     try:
-        data = request.get_json() or {}
+        data = request.get_json(silent=True) or {}
         
         task_id = data.get('task_id')
         simulation_id = data.get('simulation_id')
         
         # If simulation_id is provided, first check whether a completed report already exists
-        if simulation_id:
+        # (not while a regeneration is running: that would report the old one)
+        if simulation_id and _running_report_task(simulation_id) is None:
             existing_report = ReportManager.get_report_by_simulation(simulation_id)
             if existing_report and existing_report.status == ReportStatus.COMPLETED:
                 return jsonify({
@@ -375,7 +401,8 @@ def get_generate_status():
         if not task:
             return jsonify({
                 "success": False,
-                "error": t('api.taskNotFound', id=task_id)
+                "error": t('api.taskNotFound', id=task_id),
+                "error_code": "task_lost",
             }), 404
         
         return jsonify({
@@ -385,10 +412,7 @@ def get_generate_status():
         
     except Exception as e:
         logger.error(f"Failed to query task status: {str(e)}")
-        return jsonify({
-            "success": False,
-            "error": str(e)
-        }), 500
+        return internal_error_response()
 
 
 # ============== Report retrieval endpoints ==============
@@ -428,11 +452,7 @@ def get_report(report_id: str):
         
     except Exception as e:
         logger.error(f"Failed to get report: {str(e)}")
-        return jsonify({
-            "success": False,
-            "error": str(e),
-            "traceback": traceback.format_exc()
-        }), 500
+        return internal_error_response()
 
 
 @report_bp.route('/by-simulation/<simulation_id>', methods=['GET'])
@@ -467,11 +487,7 @@ def get_report_by_simulation(simulation_id: str):
         
     except Exception as e:
         logger.error(f"Failed to get report: {str(e)}")
-        return jsonify({
-            "success": False,
-            "error": str(e),
-            "traceback": traceback.format_exc()
-        }), 500
+        return internal_error_response()
 
 
 @report_bp.route('/list', methods=['GET'])
@@ -507,11 +523,7 @@ def list_reports():
         
     except Exception as e:
         logger.error(f"Failed to list reports: {str(e)}")
-        return jsonify({
-            "success": False,
-            "error": str(e),
-            "traceback": traceback.format_exc()
-        }), 500
+        return internal_error_response()
 
 
 @report_bp.route('/<report_id>/download', methods=['GET'])
@@ -533,14 +545,10 @@ def download_report(report_id: str):
         md_path = ReportManager._get_report_markdown_path(report_id)
         
         if not os.path.exists(md_path):
-            # If the MD file does not exist, generate a temporary file
-            import tempfile
-            with tempfile.NamedTemporaryFile(mode='w', suffix='.md', delete=False) as f:
-                f.write(report.markdown_content)
-                temp_path = f.name
-            
+            # No MD file on disk: serve from memory, leaving no temporary file
             return send_file(
-                temp_path,
+                io.BytesIO((report.markdown_content or "").encode("utf-8")),
+                mimetype="text/markdown",
                 as_attachment=True,
                 download_name=f"{report_id}.md"
             )
@@ -553,11 +561,7 @@ def download_report(report_id: str):
         
     except Exception as e:
         logger.error(f"Failed to download report: {str(e)}")
-        return jsonify({
-            "success": False,
-            "error": str(e),
-            "traceback": traceback.format_exc()
-        }), 500
+        return internal_error_response()
 
 
 @report_bp.route('/<report_id>', methods=['DELETE'])
@@ -579,11 +583,7 @@ def delete_report(report_id: str):
         
     except Exception as e:
         logger.error(f"Failed to delete report: {str(e)}")
-        return jsonify({
-            "success": False,
-            "error": str(e),
-            "traceback": traceback.format_exc()
-        }), 500
+        return internal_error_response()
 
 
 # ============== Report Agent chat endpoint ==============
@@ -616,7 +616,7 @@ def chat_with_report_agent():
         }
     """
     try:
-        data = request.get_json() or {}
+        data = request.get_json(silent=True) or {}
         
         simulation_id = data.get('simulation_id')
         message = data.get('message')
@@ -676,11 +676,7 @@ def chat_with_report_agent():
         
     except Exception as e:
         logger.error(f"Chat failed: {str(e)}")
-        return jsonify({
-            "success": False,
-            "error": str(e),
-            "traceback": traceback.format_exc()
-        }), 500
+        return internal_error_response()
 
 
 # ============== Report progress and section endpoints ==============
@@ -719,11 +715,7 @@ def get_report_progress(report_id: str):
         
     except Exception as e:
         logger.error(f"Failed to get report progress: {str(e)}")
-        return jsonify({
-            "success": False,
-            "error": str(e),
-            "traceback": traceback.format_exc()
-        }), 500
+        return internal_error_response()
 
 
 @report_bp.route('/<report_id>/sections', methods=['GET'])
@@ -770,11 +762,7 @@ def get_report_sections(report_id: str):
         
     except Exception as e:
         logger.error(f"Failed to get section list: {str(e)}")
-        return jsonify({
-            "success": False,
-            "error": str(e),
-            "traceback": traceback.format_exc()
-        }), 500
+        return internal_error_response()
 
 
 @report_bp.route('/<report_id>/section/<int:section_index>', methods=['GET'])
@@ -814,11 +802,7 @@ def get_single_section(report_id: str, section_index: int):
         
     except Exception as e:
         logger.error(f"Failed to get section content: {str(e)}")
-        return jsonify({
-            "success": False,
-            "error": str(e),
-            "traceback": traceback.format_exc()
-        }), 500
+        return internal_error_response()
 
 
 # ============== Report status check endpoint ==============
@@ -865,11 +849,7 @@ def check_report_status(simulation_id: str):
         
     except Exception as e:
         logger.error(f"Failed to check report status: {str(e)}")
-        return jsonify({
-            "success": False,
-            "error": str(e),
-            "traceback": traceback.format_exc()
-        }), 500
+        return internal_error_response()
 
 
 # ============== Agent log endpoints ==============
@@ -926,11 +906,7 @@ def get_agent_log(report_id: str):
         
     except Exception as e:
         logger.error(f"Failed to get agent log: {str(e)}")
-        return jsonify({
-            "success": False,
-            "error": str(e),
-            "traceback": traceback.format_exc()
-        }), 500
+        return internal_error_response()
 
 
 @report_bp.route('/<report_id>/agent-log/stream', methods=['GET'])
@@ -960,11 +936,7 @@ def stream_agent_log(report_id: str):
         
     except Exception as e:
         logger.error(f"Failed to get agent log: {str(e)}")
-        return jsonify({
-            "success": False,
-            "error": str(e),
-            "traceback": traceback.format_exc()
-        }), 500
+        return internal_error_response()
 
 
 # ============== Console log endpoints ==============
@@ -1008,11 +980,7 @@ def get_console_log(report_id: str):
         
     except Exception as e:
         logger.error(f"Failed to get console log: {str(e)}")
-        return jsonify({
-            "success": False,
-            "error": str(e),
-            "traceback": traceback.format_exc()
-        }), 500
+        return internal_error_response()
 
 
 @report_bp.route('/<report_id>/console-log/stream', methods=['GET'])
@@ -1042,11 +1010,7 @@ def stream_console_log(report_id: str):
         
     except Exception as e:
         logger.error(f"Failed to get console log: {str(e)}")
-        return jsonify({
-            "success": False,
-            "error": str(e),
-            "traceback": traceback.format_exc()
-        }), 500
+        return internal_error_response()
 
 
 # ============== Tool call endpoints (for debugging) ==============
@@ -1064,7 +1028,7 @@ def search_graph_tool():
         }
     """
     try:
-        data = request.get_json() or {}
+        data = request.get_json(silent=True) or {}
         
         graph_id = data.get('graph_id')
         query = data.get('query')
@@ -1092,11 +1056,7 @@ def search_graph_tool():
         
     except Exception as e:
         logger.error(f"Graph search failed: {str(e)}")
-        return jsonify({
-            "success": False,
-            "error": str(e),
-            "traceback": traceback.format_exc()
-        }), 500
+        return internal_error_response()
 
 
 @report_bp.route('/tools/statistics', methods=['POST'])
@@ -1110,7 +1070,7 @@ def get_graph_statistics_tool():
         }
     """
     try:
-        data = request.get_json() or {}
+        data = request.get_json(silent=True) or {}
         
         graph_id = data.get('graph_id')
         
@@ -1132,8 +1092,4 @@ def get_graph_statistics_tool():
         
     except Exception as e:
         logger.error(f"Failed to get graph statistics: {str(e)}")
-        return jsonify({
-            "success": False,
-            "error": str(e),
-            "traceback": traceback.format_exc()
-        }), 500
+        return internal_error_response()

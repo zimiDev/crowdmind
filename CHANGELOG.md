@@ -4,6 +4,28 @@ All notable changes to SociMorrow are documented here.
 
 ## [Unreleased]
 
+Work towards v0.2.0. Not released yet; remote CI has not run (GitHub Actions unavailable on this account).
+
+### Security
+- Strict id validation and contained paths everywhere; recursive error redaction (no tracebacks or raw exception text in responses, tasks or state files); escaping markdown renderer and CSP against stored XSS; Host allowlist (`TRUSTED_HOSTS`) against DNS rebinding; rate limits for expensive endpoints and failed logins; parameter bounds; graph reads limited to local projects; report chat history filtering; upload checks (PDF magic bytes, size, page and text caps); LLM client timeouts.
+- Dependencies: OSV advisory entries in the lockfile reduced from 564 (34 packages) to 27 (6 packages held back by camel-oasis, documented in `.github/pip-audit-ignore.txt`).
+
+### Fixed
+- Opening or refreshing the simulation page no longer force-restarts a running or finished simulation; restarting ends the previous process.
+- Startup reconciliation of runs, preparations, reports and tasks left over from a crash or restart (stale items are marked failed or stopped).
+- Single-platform runs now complete; COMPLETED only when every requested platform finished; atomic state writes; concurrent prepare/report guarded; tasks persisted; bad input returns 400 instead of 500.
+
+### Added
+- Analytics API: lexicon sentiment and stance, opinion evolution by round, polarization, scenario comparison, fork a simulation with overrides, reproducibility manifest, JSON/CSV/zip exports, token/latency usage tracking (cost only when prices are configured), limitations block with bootstrap confidence intervals. See `docs/features/analytics.md`. The UI for these is not built yet.
+- `DELETE /api/simulation/<id>`; optional `seed` on start.
+- Frontend: error states with Retry, responsive header, faster graph rendering, keyboard and screen-reader fixes, 404 page, upload rejection reasons, lazy-loaded routes, Playwright E2E suite (32 tests, mocked API).
+- CI: Python/Node matrix, dependency audits, Docker build smoke test, E2E job, CodeQL, Dependabot.
+
+### Changed
+- Docker installs from `uv.lock`, has a HEALTHCHECK and is amd64-only for now; `requirements*.txt` removed.
+- The Flask reloader is opt-in (`FLASK_USE_RELOADER=true`).
+- Generated reports end with a Limitations section.
+
 ## [0.1.2] - 2026-12-26
 
 ### Security

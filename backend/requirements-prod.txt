@@ -1,2 +1,0 @@
-# Production WSGI server (single process; simulation state is process-local).
-waitress==3.0.2

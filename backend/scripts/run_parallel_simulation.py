@@ -156,6 +156,9 @@ def init_logging_for_simulation(simulation_dir: str):
 
 
 from action_logger import SimulationLogManager, PlatformActionLogger
+from ipc_wait import idle_timeout_seconds, load_util, wait_for_commands as serve_commands, write_json_atomic
+
+usage = load_util("usage")
 
 try:
     from camel.models import ModelFactory
@@ -242,16 +245,24 @@ class ParallelIPCHandler:
         # Ensure directories exist
         os.makedirs(self.commands_dir, exist_ok=True)
         os.makedirs(self.responses_dir, exist_ok=True)
+        
+        # Commands and responses of an earlier run are orphans
+        for directory in (self.commands_dir, self.responses_dir):
+            for name in os.listdir(directory):
+                try:
+                    os.remove(os.path.join(directory, name))
+                except OSError:
+                    pass
     
     def update_status(self, status: str):
         """Update environment status"""
-        with open(self.status_file, 'w', encoding='utf-8') as f:
-            json.dump({
-                "status": status,
-                "twitter_available": self.twitter_env is not None,
-                "reddit_available": self.reddit_env is not None,
-                "timestamp": datetime.now().isoformat()
-            }, f, ensure_ascii=False, indent=2)
+        write_json_atomic(self.status_file, {
+            "status": status,
+            "pid": os.getpid(),
+            "twitter_available": self.twitter_env is not None,
+            "reddit_available": self.reddit_env is not None,
+            "timestamp": datetime.now().isoformat()
+        })
     
     def poll_command(self) -> Optional[Dict[str, Any]]:
         """Poll for pending commands"""
@@ -286,12 +297,15 @@ class ParallelIPCHandler:
             "timestamp": datetime.now().isoformat()
         }
         
+        # The client removes the command when it gives up: nobody would read it
+        command_file = os.path.join(self.commands_dir, f"{command_id}.json")
+        if not os.path.exists(command_file):
+            return
+        
         response_file = os.path.join(self.responses_dir, f"{command_id}.json")
-        with open(response_file, 'w', encoding='utf-8') as f:
-            json.dump(response, f, ensure_ascii=False, indent=2)
+        write_json_atomic(response_file, response)
         
         # Delete the command file
-        command_file = os.path.join(self.commands_dir, f"{command_id}.json")
         try:
             os.remove(command_file)
         except OSError:
@@ -333,7 +347,8 @@ class ParallelIPCHandler:
                 action_args={"prompt": prompt}
             )
             actions = {agent: interview_action}
-            await env.step(actions)
+            with usage.usage_scope("interview"):
+                await env.step(actions)
             
             result = self._get_interview_result(agent_id, actual_platform)
             result["platform"] = actual_platform
@@ -1031,17 +1046,21 @@ def create_model(config: Dict[str, Any], use_boost: bool = False):
     
     print(f"{config_label} model={llm_model}, base_url={llm_base_url[:40] if llm_base_url else 'default'}...")
     
-    return ModelFactory.create(
+    model = ModelFactory.create(
         model_platform=ModelPlatformType.OPENAI,
         model_type=llm_model,
     )
+    tracked = usage.instrument_camel_model(model, llm_model)
+    usage.record("marker", tracked=tracked)
+    return model
 
 
 def get_active_agents_for_round(
     env,
     config: Dict[str, Any],
     current_hour: int,
-    round_num: int
+    round_num: int,
+    rng=random,
 ) -> List:
     """Decide which Agents to activate this round based on time and config"""
     time_config = config.get("time_config", {})
@@ -1060,7 +1079,7 @@ def get_active_agents_for_round(
     else:
         multiplier = 1.0
     
-    target_count = max(1, int(random.uniform(base_min, base_max) * multiplier))
+    target_count = max(1, int(rng.uniform(base_min, base_max) * multiplier))
     
     candidates = []
     for cfg in agent_configs:
@@ -1071,10 +1090,10 @@ def get_active_agents_for_round(
         if current_hour not in active_hours:
             continue
         
-        if random.random() < activity_level:
+        if rng.random() < activity_level:
             candidates.append(agent_id)
     
-    selected_ids = random.sample(
+    selected_ids = rng.sample(
         candidates, 
         min(target_count, len(candidates))
     ) if candidates else []
@@ -1096,6 +1115,34 @@ class PlatformSimulation:
         self.env = None
         self.agent_graph = None
         self.total_actions = 0
+
+
+def seed_everything(seed: int) -> None:
+    """Seed Python, NumPy and (if loaded) torch. LLM output stays nondeterministic."""
+    random.seed(seed)
+    try:
+        import numpy
+        numpy.random.seed(seed)
+    except ImportError:
+        pass
+    if "torch" in sys.modules:
+        sys.modules["torch"].manual_seed(seed)
+
+
+def platform_rng(config: Dict[str, Any], platform: str):
+    """With a seed, a private generator so that the other platform cannot shift the sequence."""
+    seed = config.get("seed")
+    return random if seed is None else random.Random(f"{seed}:{platform}")
+
+
+def planned_rounds(config: Dict[str, Any], max_rounds: Optional[int] = None) -> int:
+    """Rounds that will actually run, honoring max_rounds."""
+    time_config = config.get("time_config", {})
+    total = int(
+        time_config.get("total_simulation_hours", 72) * 60
+        // time_config.get("minutes_per_round", 30)
+    )
+    return min(total, max_rounds) if max_rounds and max_rounds > 0 else total
 
 
 async def run_twitter_simulation(
@@ -1163,7 +1210,7 @@ async def run_twitter_simulation(
     log_info("Environment started")
     
     if action_logger:
-        action_logger.log_simulation_start(config)
+        action_logger.log_simulation_start(config, planned_rounds(config, max_rounds))
     
     total_actions = 0
     last_rowid = 0  # Track the last processed row in the database (rowid avoids created_at format differences)
@@ -1223,6 +1270,7 @@ async def run_twitter_simulation(
         if total_rounds < original_rounds:
             log_info(f"Rounds truncated: {original_rounds} -> {total_rounds} (max_rounds={max_rounds})")
     
+    rng = platform_rng(config, "twitter")
     start_time = datetime.now()
     
     for round_num in range(total_rounds):
@@ -1237,7 +1285,7 @@ async def run_twitter_simulation(
         simulated_day = simulated_minutes // (60 * 24) + 1
         
         active_agents = get_active_agents_for_round(
-            result.env, config, simulated_hour, round_num
+            result.env, config, simulated_hour, round_num, rng
         )
         
         # Log the round start whether or not any agents are active
@@ -1247,7 +1295,9 @@ async def run_twitter_simulation(
         if not active_agents:
             # Also log the round end when no agents are active (actions_count=0)
             if action_logger:
-                action_logger.log_round_end(round_num + 1, 0)
+                action_logger.log_round_end(
+                    round_num + 1, 0, (round_num + 1) * minutes_per_round // 60
+                )
             continue
         
         actions = {agent: LLMAction() for _, agent in active_agents}
@@ -1272,7 +1322,10 @@ async def run_twitter_simulation(
                 round_action_count += 1
         
         if action_logger:
-            action_logger.log_round_end(round_num + 1, round_action_count)
+            action_logger.log_round_end(
+                round_num + 1, round_action_count,
+                (round_num + 1) * minutes_per_round // 60
+            )
         
         if (round_num + 1) % 20 == 0:
             progress = (round_num + 1) / total_rounds * 100
@@ -1354,7 +1407,7 @@ async def run_reddit_simulation(
     log_info("Environment started")
     
     if action_logger:
-        action_logger.log_simulation_start(config)
+        action_logger.log_simulation_start(config, planned_rounds(config, max_rounds))
     
     total_actions = 0
     last_rowid = 0  # Track the last processed row in the database (rowid avoids created_at format differences)
@@ -1422,6 +1475,7 @@ async def run_reddit_simulation(
         if total_rounds < original_rounds:
             log_info(f"Rounds truncated: {original_rounds} -> {total_rounds} (max_rounds={max_rounds})")
     
+    rng = platform_rng(config, "reddit")
     start_time = datetime.now()
     
     for round_num in range(total_rounds):
@@ -1436,7 +1490,7 @@ async def run_reddit_simulation(
         simulated_day = simulated_minutes // (60 * 24) + 1
         
         active_agents = get_active_agents_for_round(
-            result.env, config, simulated_hour, round_num
+            result.env, config, simulated_hour, round_num, rng
         )
         
         # Log the round start whether or not any agents are active
@@ -1446,7 +1500,9 @@ async def run_reddit_simulation(
         if not active_agents:
             # Also log the round end when no agents are active (actions_count=0)
             if action_logger:
-                action_logger.log_round_end(round_num + 1, 0)
+                action_logger.log_round_end(
+                    round_num + 1, 0, (round_num + 1) * minutes_per_round // 60
+                )
             continue
         
         actions = {agent: LLMAction() for _, agent in active_agents}
@@ -1471,7 +1527,10 @@ async def run_reddit_simulation(
                 round_action_count += 1
         
         if action_logger:
-            action_logger.log_round_end(round_num + 1, round_action_count)
+            action_logger.log_round_end(
+                round_num + 1, round_action_count,
+                (round_num + 1) * minutes_per_round // 60
+            )
         
         if (round_num + 1) % 20 == 0:
             progress = (round_num + 1) / total_rounds * 100
@@ -1520,6 +1579,13 @@ async def main():
         help='Close the environment as soon as the simulation finishes, without entering command-waiting mode'
     )
     
+    parser.add_argument(
+        '--seed',
+        type=int,
+        default=None,
+        help='Random seed for agent activation and Python/NumPy state (LLM output is not seeded)'
+    )
+    
     args = parser.parse_args()
     
     # Create the shutdown event at the start of main so the whole program can respond to exit signals
@@ -1532,6 +1598,10 @@ async def main():
     
     config = load_config(args.config)
     simulation_dir = os.path.dirname(args.config) or "."
+    if args.seed is not None:
+        config["seed"] = args.seed
+    if config.get("seed") is not None:
+        seed_everything(config["seed"])
     wait_for_commands = not args.no_wait
     
     # Initialize logging config (disable OASIS logs, clean up old files)
@@ -1592,8 +1662,19 @@ async def main():
     log_manager.info("=" * 60)
     log_manager.info(f"Simulation loop complete! Total elapsed: {total_elapsed:.1f}s")
     
+    # A platform without an environment failed: exit so the run is not left
+    # waiting for commands while the backend still expects its results
+    requested = []
+    if not args.reddit_only:
+        requested.append(("twitter", twitter_result))
+    if not args.twitter_only:
+        requested.append(("reddit", reddit_result))
+    missing = [name for name, result in requested if not (result and result.env)]
+    if missing:
+        log_manager.error(f"Platforms that did not run: {', '.join(missing)}")
+    
     # Whether to enter command-waiting mode
-    if wait_for_commands:
+    if wait_for_commands and not missing:
         log_manager.info("")
         log_manager.info("=" * 60)
         log_manager.info("Entering command-waiting mode - environment stays running")
@@ -1612,16 +1693,12 @@ async def main():
         
         # Command-waiting loop (uses the global _shutdown_event)
         try:
-            while not _shutdown_event.is_set():
-                should_continue = await ipc_handler.process_commands()
-                if not should_continue:
-                    break
-                # Use wait_for instead of sleep so we can respond to shutdown_event
-                try:
-                    await asyncio.wait_for(_shutdown_event.wait(), timeout=0.5)
-                    break  # Exit signal received
-                except asyncio.TimeoutError:
-                    pass  # Timed out, continue looping
+            idle_timeout = idle_timeout_seconds()
+            reason = await serve_commands(ipc_handler, _shutdown_event, idle_timeout)
+            if reason == "idle":
+                log_manager.info(
+                    f"No commands for {idle_timeout / 60:.0f} minutes, closing the environment"
+                )
         except KeyboardInterrupt:
             print("\nInterrupt signal received")
         except asyncio.CancelledError:
@@ -1684,7 +1761,16 @@ def setup_signal_handlers(loop=None):
 if __name__ == "__main__":
     setup_signal_handlers()
     try:
-        asyncio.run(main())
+        # Every model call below is appended to <simulation dir>/usage.jsonl
+        config_arg = argparse.ArgumentParser(add_help=False)
+        config_arg.add_argument('--config')
+        config_path = config_arg.parse_known_args()[0].config
+        usage_path = (
+            os.path.join(os.path.dirname(os.path.abspath(config_path)), "usage.jsonl")
+            if config_path else None
+        )
+        with usage.usage_scope("simulation", usage_path):
+            asyncio.run(main())
     except KeyboardInterrupt:
         print("\nProgram interrupted")
     except SystemExit:

@@ -3,7 +3,8 @@
     <!-- Header -->
     <header class="app-header">
       <div class="header-left">
-        <div class="brand" @click="router.push('/')"><img src="../assets/logo/socimorrow-logo-dark.svg" alt="SociMorrow" class="brand-logo" /></div>
+        <h1 class="sr-only">{{ $tm('main.stepNames')[4] }}</h1>
+        <router-link to="/" class="brand" :aria-label="$t('main.brandHome')"><img src="../assets/logo/socimorrow-logo-dark.svg" alt="SociMorrow" class="brand-logo" /></router-link>
       </div>
       
       <div class="header-center">
@@ -35,6 +36,8 @@
       </div>
     </header>
 
+    <ErrorBanner v-if="loadError" :message="$t('main.loadFailed', { error: loadError })" home @retry="retryLoad" />
+
     <!-- Main Content Area -->
     <main class="content-area">
       <!-- Left Panel: Graph -->
@@ -52,11 +55,13 @@
       <!-- Right Panel: Step5 Deep Interaction -->
       <div class="panel-wrapper right" :style="rightPanelStyle">
         <Step5Interaction
+          :key="reloadKey"
           :reportId="currentReportId"
           :simulationId="simulationId"
           :systemLogs="systemLogs"
           @add-log="addLog"
           @update-status="updateStatus"
+          @load-error="showLoadError"
         />
       </div>
     </main>
@@ -73,6 +78,7 @@ import { getProject, getGraphData } from '../api/graph'
 import { getSimulation } from '../api/simulation'
 import { getReport } from '../api/report'
 import LanguageSwitcher from '../components/LanguageSwitcher.vue'
+import ErrorBanner from '../components/ErrorBanner.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -93,7 +99,9 @@ const projectData = ref(null)
 const graphData = ref(null)
 const graphLoading = ref(false)
 const systemLogs = ref([])
-const currentStatus = ref('ready') // ready | processing | completed | error
+const currentStatus = ref('processing') // ready | processing | completed | error
+const loadError = ref('')
+const reloadKey = ref(0)
 
 // --- Computed Layout Styles ---
 const leftPanelStyle = computed(() => {
@@ -114,10 +122,10 @@ const statusClass = computed(() => {
 })
 
 const statusText = computed(() => {
-  if (currentStatus.value === 'error') return 'Error'
-  if (currentStatus.value === 'completed') return 'Completed'
-  if (currentStatus.value === 'processing') return 'Processing'
-  return 'Ready'
+  if (currentStatus.value === 'error') return t('common.error')
+  if (currentStatus.value === 'completed') return t('common.completed')
+  if (currentStatus.value === 'processing') return t('main.statusLoading')
+  return t('common.ready')
 })
 
 // --- Helpers ---
@@ -131,6 +139,18 @@ const addLog = (msg) => {
 
 const updateStatus = (status) => {
   currentStatus.value = status
+}
+
+const showLoadError = (message) => {
+  loadError.value = message
+  currentStatus.value = 'error'
+}
+
+const retryLoad = () => {
+  loadError.value = ''
+  currentStatus.value = 'processing'
+  reloadKey.value++
+  loadReportData()
 }
 
 // --- Layout Methods ---
@@ -152,6 +172,11 @@ const loadReportData = async () => {
     if (reportRes.success && reportRes.data) {
       const reportData = reportRes.data
       simulationId.value = reportData.simulation_id
+      if (reportData.status === 'failed') {
+        showLoadError(reportData.error || t('common.failed'))
+      } else if (!loadError.value) {
+        currentStatus.value = 'ready'
+      }
 
       if (simulationId.value) {
         // Get simulation info
@@ -176,9 +201,11 @@ const loadReportData = async () => {
       }
     } else {
       addLog(t('log.getReportInfoFailed', { error: reportRes.error || t('common.unknownError') }))
+      showLoadError(reportRes.error || t('common.unknownError'))
     }
   } catch (err) {
     addLog(t('log.loadException', { error: err.message }))
+    showLoadError(err.message)
   }
 }
 
