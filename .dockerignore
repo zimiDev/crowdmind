@@ -2,26 +2,27 @@
 .github
 .gitignore
 .cursor
-.DS_Store
-.env
-.env.*
+**/.DS_Store
+**/.env
+**/.env.*
 !.env.example
 
-node_modules
-frontend/node_modules
-backend/.venv
-.venv
+**/node_modules
+**/.venv
 .python-version
 
-__pycache__
-*.pyc
-.pytest_cache
-.mypy_cache
-.ruff_cache
+**/__pycache__
+**/*.pyc
+**/.pytest_cache
+**/.mypy_cache
+**/.ruff_cache
+**/.cache
 
 frontend/dist
 frontend/.vite
+frontend/test-results
+frontend/playwright-report
 
 backend/uploads
-
+backend/log
 backend/logs

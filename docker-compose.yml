@@ -2,17 +2,30 @@ services:
   socimorrow:
     build: .
     image: socimorrow:latest
+    # Only linux/amd64 is supported (see Dockerfile).
+    platform: linux/amd64
     env_file:
       - .env
+    environment:
+      # Override .env: inside the container the server must listen on all interfaces on 3000.
+      FLASK_HOST: 0.0.0.0
+      FLASK_PORT: "3000"
+    # Remote deploys: set TRUSTED_HOSTS in .env to the public host name(s),
+    # otherwise requests for any Host other than localhost get 403.
     ports:
       - "127.0.0.1:3000:3000"
     restart: unless-stopped
     volumes:
       - socimorrow-uploads:/app/backend/uploads
+      - socimorrow-logs:/app/backend/logs
+      - socimorrow-hf-cache:/app/backend/.cache/huggingface
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:3000/health', timeout=3)"]
       interval: 30s
       timeout: 5s
+      start_period: 60s
       retries: 3
 volumes:
   socimorrow-uploads:
+  socimorrow-logs:
+  socimorrow-hf-cache:
